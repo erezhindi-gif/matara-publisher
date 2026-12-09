@@ -16,6 +16,7 @@ type Campaign = {
   business: { name: string; type: string };
   posts: { status: string }[];
   userId: string | null;
+  imageUrls?: string[] | null;
 };
 
 const DAY_SHORT = ["א", "ב", "ג", "ד", "ה", "ו", "ש"];
@@ -25,6 +26,14 @@ export default function CampaignsPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState("all");
+  const [fullImage, setFullImage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!fullImage) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setFullImage(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [fullImage]);
   const [businessFilter, setBusinessFilterState] = useState(() => getBusinessFilter());
 
   useEffect(() => {
@@ -141,10 +150,28 @@ export default function CampaignsPage() {
                       <span className="text-xs text-gray-400">{c.business.name.split(" ")[0]}</span>
                     </div>
 
-                    {/* Title */}
-                    <h2 className="font-semibold text-sm leading-tight mb-2 line-clamp-2 group-hover:text-blue-600 transition-colors">
-                      {c.title}
-                    </h2>
+                    {/* Title + image thumbnail */}
+                    <div className="flex items-start gap-3 mb-2">
+                      {c.imageUrls?.[0] ? (
+                        <button
+                          type="button"
+                          title="פתיחת התמונה בגודל מלא"
+                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); setFullImage(c.imageUrls![0]); }}
+                          className="shrink-0 w-16 h-16 rounded-lg overflow-hidden border border-gray-200 bg-gray-50 hover:ring-2 hover:ring-blue-400 transition"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={c.imageUrls[0]} alt="" loading="lazy" className="w-full h-full object-cover" />
+                        </button>
+                      ) : (
+                        <div className="shrink-0 w-16 h-16 rounded-lg border-2 border-dashed border-orange-300 bg-orange-50 flex flex-col items-center justify-center text-orange-600 text-[11px] font-semibold leading-tight text-center">
+                          <span className="text-base">🚫</span>
+                          בלי תמונה
+                        </div>
+                      )}
+                      <h2 className="font-semibold text-sm leading-tight line-clamp-3 group-hover:text-blue-600 transition-colors">
+                        {c.title}
+                      </h2>
+                    </div>
 
                     {/* Content preview */}
                     <p className="text-xs text-gray-500 line-clamp-3 mb-4 leading-relaxed">
@@ -187,6 +214,24 @@ export default function CampaignsPage() {
           </div>
         )}
       </div>
+      {/* תמונה בגודל מלא */}
+      {fullImage && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-6 cursor-zoom-out"
+          onClick={() => setFullImage(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setFullImage(null)}
+            className="absolute top-4 left-4 bg-white/90 hover:bg-white text-gray-800 rounded-full w-10 h-10 text-xl"
+            aria-label="סגירה"
+          >
+            ✕
+          </button>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={fullImage} alt="תמונת הקמפיין" className="max-w-full max-h-full object-contain rounded-lg shadow-2xl" />
+        </div>
+      )}
     </main>
   );
 }
