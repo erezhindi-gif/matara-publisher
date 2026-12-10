@@ -126,7 +126,7 @@ export default function CampaignsPage() {
               const published = cnt("published");
               const waitingAdmin = cnt("pending_admin");
               const inQueue = cnt("pending") + cnt("running");
-              const bad = cnt("failed") + cnt("group_suspended") + cnt("needs_membership_answer");
+              const bad = cnt("failed") + cnt("group_suspended") + cnt("needs_membership_answer") + cnt("pending_limit");
               const total = c.posts.length;
               let templateCount = 0;
               try { templateCount = JSON.parse(c.templateIds || "[]").length; } catch { templateCount = 0; }

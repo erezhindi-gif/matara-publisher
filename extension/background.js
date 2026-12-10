@@ -96,6 +96,29 @@ function sendDebuggerCommand(tabId, method, params = {}) {
 // מאותו חשבון פייסבוק - בדיוק הדפוס שגורם ל-FB לחסום/לחשוד בספאם.
 let isTicking = false;
 
+// 2026-12-10: זיהוי "ממתין לאישור מנהל" בעמוד הקבוצה. pending_admin לא זוהה אף פעם
+// (0 מתוך 472) - ההודעה הקצרה נעלמת מהר או מנוסחת אחרת. לכן משווים גם את מספר
+// הפוסטים הממתינים בבאנר של הקבוצה לפני הקליק ואחריו, ומחפשים את ההודעה בכל הדף.
+async function readPendingState(tabId) {
+  try {
+    const r = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => {
+        const body = document.body?.innerText || "";
+        const low = body.toLowerCase();
+        const LIMIT = ["הגעת למגבלה של תוכן בהמתנה", "מגבלה של תוכן בהמתנה", "reached the limit of pending", "pending content limit", "limit for pending"];
+        const POST_PENDING = ["הפוסט שלך ממתין", "הפוסט שלך נשלח לאישור", "הפוסט שלך בהמתנה", "your post is pending", "your post has been submitted"];
+        const limitHit = LIMIT.find((h) => low.includes(h.toLowerCase())) || null;
+        const postHit = POST_PENDING.find((h) => low.includes(h.toLowerCase())) || null;
+        // "בהמתנה לאישור מנהל – 5 פוסטים" / "5 pending posts"
+        const m = body.match(/בהמתנה לאישור[^\n\d]{0,40}(\d+)/) || body.match(/(\d+)\s*פוסטים?\s*(?:בהמתנה|ממתינים)/) || body.match(/(\d+)\s+pending posts?/i);
+        return { count: m ? parseInt(m[1], 10) : null, limitHit, postHit };
+      },
+    });
+    return r?.[0]?.result || {};
+  } catch { return {}; }
+}
+
 async function tick() {
   if (isTicking) return;
   isTicking = true;
@@ -180,6 +203,7 @@ async function publishPost(post, token, expectedUser) {
   const url = `https://www.facebook.com/groups/${post.fbGroupId}`;
   let tabId = null;
   let success = false;
+  let pendingBefore = null;
   let publishError = null;
   let dialogListener = null; // מוצהר כאן (לא בתוך try) כדי שה-finally יוכל להסיר אותו
 
@@ -489,6 +513,7 @@ async function publishPost(post, token, expectedUser) {
       if (res?.debug) lastButtonDebug = res.debug.slice(0, 400);
       if (res?.found) {
         await updatePostNote(post.id, `כפתור נמצא: x=${res.x} y=${res.y} w=${res.w} disabled=${res.disabled}`, token);
+        pendingBefore = await readPendingState(tabId);
         await sleep(300);
         if (res.x > 0 && res.y > 0) {
           await new Promise((resolve) => chrome.debugger.sendCommand({ tabId }, "Input.dispatchMouseEvent", { type: "mousePressed", x: res.x, y: res.y, button: "left", clickCount: 1, buttons: 1 }, resolve));
@@ -535,6 +560,14 @@ async function publishPost(post, token, expectedUser) {
           if (dr.isMembershipGate) break; // אין טעם להמשיך לבדוק - זה לא ישתנה
         }
         if (!dialogClosed) {
+          // מגבלת פוסטים ממתינים נבדקת לפני שאלון החברות - בדיאלוג כזה מופיע גם
+          // "מקבל את כללי הקבוצה", וזה סומן בטעות needs_membership_answer
+          const lim = await readPendingState(tabId);
+          if (lim.limitHit || /מגבלה של תוכן בהמתנה|limit of pending/i.test(dr?.fullText || "")) {
+            publishError = "⏸ הקבוצה הגיעה למגבלת פוסטים ממתינים לאישור מנהל - צריך לחכות שהמנהלים יאשרו";
+            await updatePostStatus(post.id, "pending_limit", publishError, token);
+            return;
+          }
           if (dr?.isMembershipGate) {
             // לא כישלון טכני - הקבוצה דורשת מענה אנושי על שאלות הצטרפות/פרסום
             publishError = "🔒 קבוצה דורשת מענה על שאלות הצטרפות - יש לענות ידנית בפייסבוק ואז לנסות שוב";
@@ -576,7 +609,12 @@ async function publishPost(post, token, expectedUser) {
             return hit || null;
           },
         });
-        const hit = pa?.[0]?.result;
+        let hit = pa?.[0]?.result;
+        if (!hit) {
+          const after = await readPendingState(tabId);
+          if (after.postHit) hit = after.postHit;
+          else if (after.count != null && after.count > (pendingBefore?.count ?? 0)) hit = `מונה ממתינים ${pendingBefore?.count ?? 0}→${after.count}`;
+        }
         if (hit) { pendingAdmin = true; imageDiagnostics = `ממתין לאישור מנהל (זוהה: "${hit}") | ${imageDiagnostics || ""}`; }
       }
     }
