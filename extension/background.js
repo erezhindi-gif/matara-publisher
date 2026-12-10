@@ -1,5 +1,12 @@
 const API_BASE = "https://matara-publisher.vercel.app";
-const POLL_INTERVAL_MINUTES = 0.5;
+// בדיקת עבודות פעם בדקה (היה 30 שניות + 3 בקשות בכל פעם = ~8,600 בקשות ביום לדפדפן,
+// מה שכמעט מיצה את מכסת Vercel של כל הצוות). כשאין עבודות - מאטים ל-3 דקות.
+// סנכרון קבוצות נבדק פעם ב-5 דקות. המרווח בין פוסטים ממילא 3-6 דקות, אז אין האטה בפרסום.
+const POLL_INTERVAL_MINUTES = 1;
+const IDLE_EVERY_N_TICKS = 3;   // במצב שקט: בדיקה כל 3 דקות
+const SYNC_EVERY_N_TICKS = 5;   // סנכרון: כל 5 דקות
+let tickCount = 0;
+let idleTicks = 0;
 
 // צור deviceId יחודי לכל התקנה
 chrome.runtime.onInstalled.addListener(async () => {
@@ -94,15 +101,23 @@ async function tick() {
   if (isTicking) return;
   isTicking = true;
   try {
-    await autoLogin();
-    const { apiToken, deviceId } = await chrome.storage.local.get(["apiToken", "deviceId"]);
+    tickCount++;
+    // טוקן מתחדש ממילא כשנכנסים לאתר (onUpdated) - כאן רק אם חסר
+    let { apiToken, deviceId } = await chrome.storage.local.get(["apiToken", "deviceId"]);
+    if (!apiToken) {
+      await autoLogin();
+      ({ apiToken, deviceId } = await chrome.storage.local.get(["apiToken", "deviceId"]));
+    }
     if (!apiToken) return;
 
     try {
-      // בדוק פוסטים
-      const jobsRes = await fetch(`${API_BASE}/api/extension/jobs?token=${apiToken}&deviceId=${deviceId || ""}`);
-      if (jobsRes.ok) {
+      // בדוק פוסטים - במצב שקט רק כל IDLE_EVERY_N_TICKS דקות
+      const checkJobs = idleTicks < 2 || tickCount % IDLE_EVERY_N_TICKS === 0;
+      const jobsRes = checkJobs ? await fetch(`${API_BASE}/api/extension/jobs?token=${apiToken}&deviceId=${deviceId || ""}`) : null;
+      if (jobsRes && jobsRes.status === 401) { await chrome.storage.local.remove("apiToken"); }
+      if (jobsRes && jobsRes.ok) {
         const { posts, user, profile } = await jobsRes.json();
+        idleTicks = posts && posts.length > 0 ? 0 : idleTicks + 1;
         if (profile && profile.remaining <= 0) {
           console.log(`[רמזור] מכסה יומית מוצתה (${profile.postsToday}/${profile.dailyLimit}) - לא מקבלים עבודות חדשות`);
         }
@@ -117,7 +132,8 @@ async function tick() {
         }
       }
 
-      // בדוק סנכרון
+      // בדוק סנכרון - כל SYNC_EVERY_N_TICKS דקות
+      if (tickCount % SYNC_EVERY_N_TICKS !== 1) return;
       const syncRes = await fetch(`${API_BASE}/api/extension/sync?token=${apiToken}&deviceId=${deviceId || ""}`);
       if (syncRes.ok) {
         const { job, user: syncUser } = await syncRes.json();
