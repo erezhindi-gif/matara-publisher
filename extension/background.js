@@ -5,8 +5,7 @@ const API_BASE = "https://matara-publisher.vercel.app";
 const POLL_INTERVAL_MINUTES = 1;
 const IDLE_EVERY_N_TICKS = 3;   // במצב שקט: בדיקה כל 3 דקות
 const SYNC_EVERY_N_TICKS = 5;   // סנכרון: כל 5 דקות
-let tickCount = 0;
-let idleTicks = 0;
+
 
 // צור deviceId יחודי לכל התקנה
 chrome.runtime.onInstalled.addListener(async () => {
@@ -101,7 +100,10 @@ async function tick() {
   if (isTicking) return;
   isTicking = true;
   try {
-    tickCount++;
+    // המונים נשמרים ב-storage: ה-service worker נסגר בין alarm ל-alarm ומשתנים בזיכרון מתאפסים
+    const now = Date.now();
+    const st = await chrome.storage.local.get(["idleTicks", "lastJobsAt", "lastSyncAt"]);
+    let idleTicks = st.idleTicks || 0;
     // טוקן מתחדש ממילא כשנכנסים לאתר (onUpdated) - כאן רק אם חסר
     let { apiToken, deviceId } = await chrome.storage.local.get(["apiToken", "deviceId"]);
     if (!apiToken) {
@@ -112,12 +114,13 @@ async function tick() {
 
     try {
       // בדוק פוסטים - במצב שקט רק כל IDLE_EVERY_N_TICKS דקות
-      const checkJobs = idleTicks < 2 || tickCount % IDLE_EVERY_N_TICKS === 0;
+      const checkJobs = idleTicks < 2 || now - (st.lastJobsAt || 0) >= IDLE_EVERY_N_TICKS * 60000 - 10000;
       const jobsRes = checkJobs ? await fetch(`${API_BASE}/api/extension/jobs?token=${apiToken}&deviceId=${deviceId || ""}`) : null;
       if (jobsRes && jobsRes.status === 401) { await chrome.storage.local.remove("apiToken"); }
       if (jobsRes && jobsRes.ok) {
         const { posts, user, profile } = await jobsRes.json();
         idleTicks = posts && posts.length > 0 ? 0 : idleTicks + 1;
+        await chrome.storage.local.set({ idleTicks, lastJobsAt: now });
         if (profile && profile.remaining <= 0) {
           console.log(`[רמזור] מכסה יומית מוצתה (${profile.postsToday}/${profile.dailyLimit}) - לא מקבלים עבודות חדשות`);
         }
@@ -133,7 +136,8 @@ async function tick() {
       }
 
       // בדוק סנכרון - כל SYNC_EVERY_N_TICKS דקות
-      if (tickCount % SYNC_EVERY_N_TICKS !== 1) return;
+      if (now - (st.lastSyncAt || 0) < SYNC_EVERY_N_TICKS * 60000 - 10000) return;
+      await chrome.storage.local.set({ lastSyncAt: now });
       const syncRes = await fetch(`${API_BASE}/api/extension/sync?token=${apiToken}&deviceId=${deviceId || ""}`);
       if (syncRes.ok) {
         const { job, user: syncUser } = await syncRes.json();
