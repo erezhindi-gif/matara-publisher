@@ -87,10 +87,9 @@ export default function SyncPage() {
   const isRunning = jobStatus === "waiting" || jobStatus === "running" || jobStatus === "pending";
 
   return (
-    <main className="min-h-screen bg-gray-50 text-gray-900 p-8" dir="rtl">
+    <main className="min-h-screen bg-gray-50 text-gray-900 p-4 md:p-8" dir="rtl">
       <div className="max-w-2xl mx-auto">
         <div className="flex items-center gap-4 mb-8">
-          <Link href="/" className="text-gray-700 hover:text-gray-900">← ראשי</Link>
           <h1 className="text-2xl font-bold">סנכרון קבוצות פייסבוק</h1>
         </div>
 

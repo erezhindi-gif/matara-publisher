@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { getBusinessFilter } from "@/lib/businessFilter";
 import { liveInfo } from "@/lib/liveStatus";
+import { useSession } from "next-auth/react";
+import { profileColorMap } from "@/lib/profileColors";
 
 type Campaign = {
   id: string;
@@ -82,7 +84,25 @@ export default function SchedulePage() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [loading, setLoading] = useState(true);
+  // On narrow screens the week scrolls sideways: bring today's column into view once.
+  const centeredToday = useRef(false);
+  const centerToday = (el: HTMLDivElement | null) => {
+    if (!el || centeredToday.current) return;
+    const sc = el.closest(".overflow-x-auto") as HTMLElement | null;
+    if (!sc || sc.scrollWidth <= sc.clientWidth) return;
+    const r = el.getBoundingClientRect(), b = sc.getBoundingClientRect();
+    sc.scrollLeft += (r.left - b.left) - (b.width - r.width) / 2;
+    centeredToday.current = true;
+  };
   const [businessFilter, setBusinessFilterState] = useState(() => getBusinessFilter());
+  const { data: session } = useSession();
+  const isAdmin = (session?.user as { role?: string })?.role === "admin";
+  const [profiles, setProfiles] = useState<{ userId: string | null; name: string }[]>([]);
+  useEffect(() => {
+    if (!isAdmin) return;
+    fetch("/api/profiles").then((r) => r.json()).then((d) => { if (Array.isArray(d)) setProfiles(d); });
+  }, [isAdmin]);
+  const colors = profileColorMap(profiles.map((p) => p.userId));
 
   useEffect(() => {
     const handler = () => setBusinessFilterState(getBusinessFilter());
@@ -165,10 +185,9 @@ export default function SchedulePage() {
   return (
     <main className="min-h-screen bg-gray-50 text-gray-900" dir="rtl">
       {/* Header */}
-      <div className="bg-white border-b border-gray-200 px-8 py-5 sticky top-0 z-10">
+      <div className="bg-white border-b border-gray-200 px-4 md:px-8 py-5 md:sticky md:top-0 md:z-10">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-4">
-            <Link href="/" className="text-gray-400 hover:text-gray-700 text-sm">← ראשי</Link>
             <h1 className="text-xl font-bold">לוח תזמונים</h1>
           </div>
           <div className="flex gap-2">
@@ -178,7 +197,7 @@ export default function SchedulePage() {
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-8 py-6">
+      <div className="max-w-7xl mx-auto px-4 md:px-8 py-6">
         {/* Stats */}
         <div className="grid grid-cols-3 gap-4 mb-6">
           {[
@@ -207,12 +226,12 @@ export default function SchedulePage() {
             </div>
 
             {/* Week grid */}
-            <div className="grid grid-cols-7 gap-2">
+            <div className="overflow-x-auto -mx-4 px-4 md:mx-0 md:px-0"><div className="grid grid-cols-7 gap-2 min-w-[760px] md:min-w-0">
               {weekDays.map((day, i) => {
                 const isToday = day.getTime() === today.getTime();
                 const dayCampaigns = campaignsForDay(day);
                 return (
-                  <div key={i} className={`rounded-2xl border min-h-[180px] overflow-hidden ${isToday ? "border-blue-400 ring-1 ring-blue-400" : "border-gray-200"}`}>
+                  <div key={i} ref={isToday ? centerToday : undefined} className={`rounded-2xl border min-h-[180px] overflow-hidden ${isToday ? "border-blue-400 ring-1 ring-blue-400" : "border-gray-200"}`}>
                     {/* Day header */}
                     <div className={`px-3 py-2 text-center border-b ${isToday ? "bg-blue-600 border-blue-500" : "bg-white border-gray-100"}`}>
                       <div className={`text-xs font-bold ${isToday ? "text-white" : "text-gray-600"}`}>{DAY_FULL[i]}</div>
@@ -233,7 +252,9 @@ export default function SchedulePage() {
                         const groupCountFromTemplate = getGroupCount(c, templates);
                         const totalGroups = totalPosts > 0 ? totalPosts : groupCountFromTemplate;
                         return (
-                          <Link key={c.id} href={`/campaigns/${c.id}`} className={`block rounded-lg p-2 ${s.bg} border border-opacity-50 hover:opacity-80 transition-opacity`} style={{ borderColor: "currentColor" }}>
+                          <Link key={c.id} href={`/campaigns/${c.id}`} className={`block rounded-lg p-2 ${s.bg} border border-opacity-50 hover:opacity-80 transition-opacity`}
+                            style={{ borderColor: "currentColor", ...(isAdmin && c.userId && colors[c.userId] ? { borderRightWidth: 4, borderRightColor: colors[c.userId].dot } : {}) }}
+                            title={isAdmin ? profiles.find((p) => p.userId === c.userId)?.name : undefined}>
                             <div className="flex items-center gap-1 mb-0.5">
                               <div className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${s.dot}`} />
                               <span className="text-xs font-semibold text-blue-700">
@@ -242,10 +263,10 @@ export default function SchedulePage() {
                               </span>
                             </div>
                             <div className="text-xs text-gray-800 line-clamp-2 leading-tight">{c.title}</div>
-                            <div className="flex items-center justify-between mt-0.5">
-                              <span className={`text-xs ${s.text}`}>{s.label}</span>
+                            <div className="flex items-center justify-between gap-1 mt-0.5 min-w-0">
+                              <span className={`text-xs ${s.text} truncate`} title={s.label}>{s.label}</span>
                               {totalGroups > 0 && (
-                                <span className="text-xs text-gray-500">
+                                <span className="text-xs text-gray-500 whitespace-nowrap flex-shrink-0">
                                   {totalPosts > 0 ? `${publishedPosts}/${totalGroups}` : totalGroups} קב׳
                                 </span>
                               )}
@@ -257,7 +278,7 @@ export default function SchedulePage() {
                   </div>
                 );
               })}
-            </div>
+            </div></div>
           </>
         ) : (
           /* List view */

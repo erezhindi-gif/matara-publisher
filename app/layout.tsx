@@ -22,10 +22,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="he" className={`${rubik.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-row bg-[var(--background)]" dir="rtl">
+      <body className="min-h-full flex flex-col md:flex-row bg-[var(--background)]" dir="rtl">
         <SessionProvider>
           <Sidebar />
-          <main className="flex-1 min-h-screen overflow-y-auto" dir="rtl">
+          <main className="flex-1 min-w-0 md:min-h-screen overflow-y-auto" dir="rtl">
             {children}
           </main>
         </SessionProvider>

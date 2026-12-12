@@ -1,7 +1,7 @@
 "use client";
+import { extensionStatus } from "@/lib/extensionStatus";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { getBusinessFilter } from "@/lib/businessFilter";
 
@@ -29,15 +29,6 @@ function postingText(p?: Posting): string {
   return `${hours}, כל ${x.minGapMin}-${x.maxGapMin} דק'`;
 }
 
-// מתי התוסף של הפרופיל פנה לשרת לאחרונה. התוסף פונה לפחות פעם ב-5 דקות כשהמחשב
-// דולק, אז יותר מ-15 דקות = מחשב כבוי, כרום סגור או תוסף תקוע.
-function extensionStatus(lastSeen?: string | null): { text: string; cls: string } {
-  if (!lastSeen) return { text: "התוסף עוד לא התחבר", cls: "text-gray-400" };
-  const min = Math.floor((Date.now() - new Date(lastSeen).getTime()) / 60000);
-  if (min <= 15) return { text: "🟢 התוסף מחובר", cls: "text-green-600" };
-  const ago = min < 60 ? `${min} דקות` : min < 48 * 60 ? `${Math.floor(min / 60)} שעות` : `${Math.floor(min / 1440)} ימים`;
-  return { text: `🔴 התוסף לא פנה כבר ${ago} - מחשב כבוי או כרום סגור?`, cls: "text-red-600" };
-}
 
 
 
@@ -142,10 +133,9 @@ export default function ProfilesPage() {
 
   return (
     <main className="min-h-screen bg-gray-50 text-gray-900" dir="rtl">
-      <div className="bg-white border-b border-gray-200 px-8 py-5">
+      <div className="bg-white border-b border-gray-200 px-4 md:px-8 py-5">
         <div className="max-w-3xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-4">
-            <Link href="/" className="text-gray-400 hover:text-gray-700 text-sm">← ראשי</Link>
             <h1 className="text-xl font-bold">פרופילי פייסבוק</h1>
           </div>
           <button onClick={() => setShowNew(true)} className="brand-gradient hover:opacity-90 text-white rounded-full px-5 py-2.5 text-sm font-semibold transition-opacity">
@@ -154,7 +144,7 @@ export default function ProfilesPage() {
         </div>
       </div>
 
-      <div className="max-w-3xl mx-auto px-8 py-6">
+      <div className="max-w-3xl mx-auto px-4 md:px-8 py-6">
         {/* Stats */}
         <div className="grid grid-cols-3 gap-4 mb-6">
           <div className="bg-white border border-gray-200 rounded-2xl p-4 text-center">

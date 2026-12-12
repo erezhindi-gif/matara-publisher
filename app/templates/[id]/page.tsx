@@ -124,7 +124,7 @@ export default function TemplateDetailPage() {
   const totalMembers = template.groups.reduce((sum, g) => sum + (g.memberCount || 0), 0);
 
   return (
-    <main className="min-h-screen bg-gray-950 text-white p-8" dir="rtl">
+    <main className="min-h-screen bg-gray-950 text-white p-4 md:p-8" dir="rtl">
       <div className="max-w-2xl mx-auto">
         <div className="flex items-center gap-4 mb-8">
           <Link href="/templates" className="text-gray-400 hover:text-white">← תבניות</Link>

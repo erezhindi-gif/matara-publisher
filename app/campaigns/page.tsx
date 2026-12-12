@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { getBusinessFilter } from "@/lib/businessFilter";
 import { liveStatus, liveInfo } from "@/lib/liveStatus";
+import { useSession } from "next-auth/react";
+import { profileColorMap } from "@/lib/profileColors";
 
 type Campaign = {
   id: string;
@@ -27,6 +29,16 @@ export default function CampaignsPage() {
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState("all");
   const [fullImage, setFullImage] = useState<string | null>(null);
+  const { data: session } = useSession();
+  const isAdmin = (session?.user as { role?: string })?.role === "admin";
+  const [profiles, setProfiles] = useState<{ userId: string | null; name: string }[]>([]);
+  useEffect(() => {
+    if (!isAdmin) return;
+    fetch("/api/profiles").then((r) => r.json()).then((d) => { if (Array.isArray(d)) setProfiles(d); });
+  }, [isAdmin]);
+  // אדמין: צבע ושם הפרופיל על כל כרטיס - רואים מיד של מי כל קמפיין
+  const colors = profileColorMap(profiles.map((p) => p.userId));
+  const profileName = (uid: string | null) => profiles.find((p) => p.userId && p.userId === uid)?.name;
 
   useEffect(() => {
     if (!fullImage) return;
@@ -63,10 +75,9 @@ export default function CampaignsPage() {
   return (
     <main className="min-h-screen bg-gray-50 text-gray-900" dir="rtl">
       {/* Header */}
-      <div className="bg-white border-b border-gray-200 px-8 py-5">
+      <div className="bg-white border-b border-gray-200 px-4 md:px-8 py-5">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-4">
-            <Link href="/" className="text-gray-500 hover:text-gray-900 text-sm">← ראשי</Link>
             <h1 className="text-xl font-bold">קמפיינים</h1>
           </div>
           <Link href="/campaigns/new" className="brand-gradient hover:opacity-90 text-white rounded-full px-5 py-2.5 text-sm font-semibold transition-opacity">
@@ -75,13 +86,13 @@ export default function CampaignsPage() {
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-8 py-6">
+      <div className="max-w-7xl mx-auto px-4 md:px-8 py-6">
         {/* Search + Filter */}
-        <div className="flex gap-3 mb-6">
+        <div className="flex flex-col sm:flex-row gap-3 mb-6">
           <input
             type="text"
             placeholder="חפש קמפיינים לפי שם, תבנית או תוכן..."
-            className="flex-1 bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-blue-400"
+            className="flex-1 min-w-0 bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-blue-400"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -138,8 +149,8 @@ export default function CampaignsPage() {
                   href={`/campaigns/${c.id}`}
                   className="bg-white border border-gray-200 rounded-2xl overflow-hidden hover:shadow-md hover:border-blue-300 transition-all group"
                 >
-                  {/* Color bar by business */}
-                  <div className={`h-1.5 w-full ${"bg-blue-500"}`} />
+                  {/* פס צבע לפי פרופיל (אדמין) */}
+                  <div className="h-1.5 w-full" style={{ background: isAdmin && c.userId && colors[c.userId] ? colors[c.userId].dot : "#3b82f6" }} />
 
                   <div className="p-4">
                     {/* Status badge */}
@@ -147,7 +158,13 @@ export default function CampaignsPage() {
                       <span className={`text-xs font-medium px-2.5 py-1 rounded-full ${statusInfo.bg} ${statusInfo.color}`}>
                         {statusInfo.label}
                       </span>
-                      <span className="text-xs text-gray-400">{c.business.name.split(" ")[0]}</span>
+                      {isAdmin && c.userId && profileName(c.userId) ? (
+                        <span className="text-xs font-medium px-2 py-0.5 rounded-full truncate max-w-[45%]" style={{ background: colors[c.userId]?.soft, color: colors[c.userId]?.text }}>
+                          {profileName(c.userId)}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-gray-400">{c.business.name.split(" ")[0]}</span>
+                      )}
                     </div>
 
                     {/* Title + image thumbnail */}
@@ -162,12 +179,7 @@ export default function CampaignsPage() {
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={c.imageUrls[0]} alt="" loading="lazy" className="w-full h-full object-cover" />
                         </button>
-                      ) : (
-                        <div className="shrink-0 w-16 h-16 rounded-lg border-2 border-dashed border-orange-300 bg-orange-50 flex flex-col items-center justify-center text-orange-600 text-[11px] font-semibold leading-tight text-center">
-                          <span className="text-base">🚫</span>
-                          בלי תמונה
-                        </div>
-                      )}
+                      ) : null}
                       <h2 className="font-semibold text-sm leading-tight line-clamp-3 group-hover:text-blue-600 transition-colors">
                         {c.title}
                       </h2>

@@ -70,11 +70,10 @@ export default function TemplatesPage() {
   }
 
   return (
-    <main className="min-h-screen bg-white text-gray-900 p-8" dir="rtl">
+    <main className="min-h-screen bg-white text-gray-900 p-4 md:p-8" dir="rtl">
       <div className="max-w-4xl mx-auto">
         <div className="flex items-center justify-between mb-8">
           <div className="flex items-center gap-4">
-            <Link href="/" className="text-gray-700 hover:text-gray-900">← ראשי</Link>
             <h1 className="text-2xl font-bold">תבניות קבוצות</h1>
           </div>
           <button onClick={() => setShowNew(true)} className="brand-gradient hover:opacity-90 text-white rounded-full px-5 py-2.5 font-semibold transition-opacity">

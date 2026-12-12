@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { getBusinessFilter } from "@/lib/businessFilter";
 import { liveStatus } from "@/lib/liveStatus";
 
@@ -112,14 +111,13 @@ export default function AnalyticsPage() {
 
   return (
     <main className="min-h-screen bg-gray-50 text-gray-900" dir="rtl">
-      <div className="bg-white border-b border-gray-200 px-8 py-5">
+      <div className="bg-white border-b border-gray-200 px-4 md:px-8 py-5">
         <div className="max-w-5xl mx-auto flex items-center gap-4">
-          <Link href="/" className="text-gray-400 hover:text-gray-700 text-sm">← ראשי</Link>
           <h1 className="text-xl font-bold">אנליטיקס</h1>
         </div>
       </div>
 
-      <div className="max-w-5xl mx-auto px-8 py-6">
+      <div className="max-w-5xl mx-auto px-4 md:px-8 py-6">
         {/* Profile filter - only show when multiple profiles exist for this business */}
         {!loading && visibleProfiles.length > 1 && (
           <div className="flex flex-wrap gap-2 mb-6">

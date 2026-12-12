@@ -591,7 +591,7 @@ export default function NewCampaignPage() {
   }
 
   return (
-    <main className="min-h-screen bg-gray-50 text-gray-900 p-8" dir="rtl">
+    <main className="min-h-screen bg-gray-50 text-gray-900 p-4 md:p-8" dir="rtl">
       <div className="max-w-6xl mx-auto">
         <div className="flex items-center gap-4 mb-8">
           <button onClick={() => router.back()} className="text-gray-500 hover:text-gray-900">← חזרה</button>

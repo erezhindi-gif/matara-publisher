@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useSession, signOut } from "next-auth/react";
 import { getBusinessFilter, setBusinessFilter } from "@/lib/businessFilter";
+import { profileColorMap } from "@/lib/profileColors";
 
 type ProfileItem = { id: string; name: string; userId: string | null };
 
@@ -23,9 +24,9 @@ export default function Sidebar() {
   const router = useRouter();
   const { data: session } = useSession();
 
-  if (path === "/login") return null;
   const [filter, setFilter] = useState("all");
   const [profiles, setProfiles] = useState<ProfileItem[]>([]);
+  const [open, setOpen] = useState(false); // תפריט בטלפון
 
   useEffect(() => {
     setFilter(getBusinessFilter());
@@ -53,11 +54,31 @@ export default function Sidebar() {
   function handleFilterChange(val: string) {
     setBusinessFilter(val);
     setFilter(val);
+    setOpen(false);
     router.refresh();
   }
 
+  // (אחרי כל ה-hooks - return מוקדם לפניהם שובר את סדר ה-hooks של React)
+  if (path === "/login") return null;
+  const colors = profileColorMap(profiles.map((p) => p.userId || p.id));
+
   return (
-    <aside className="w-64 min-h-screen bg-[#1c1934] text-white flex flex-col flex-shrink-0" dir="rtl">
+    <>
+    {/* טלפון: פס עליון עם כפתור תפריט. התפריט עצמו נפתח מהצד ולא תופס את המסך כל הזמן */}
+    <div className="md:hidden sticky top-0 z-40 h-14 bg-[#1c1934] text-white flex items-center justify-between px-4" dir="rtl">
+      <div className="flex items-center gap-1.5">
+        <span className="text-lg font-extrabold tracking-tight">Matara</span>
+        <span className="w-5 h-5 rounded-md brand-gradient flex items-center justify-center text-white text-[10px]">▶</span>
+        <span className="text-lg font-extrabold tracking-tight text-white/70">post</span>
+      </div>
+      <button onClick={() => setOpen(true)} aria-label="פתיחת תפריט" className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-xl">☰</button>
+    </div>
+    {open && <div className="md:hidden fixed inset-0 bg-black/50 z-40" onClick={() => setOpen(false)} />}
+    <aside
+      className={`w-64 bg-[#1c1934] text-white flex flex-col flex-shrink-0 fixed inset-y-0 right-0 z-50 overflow-y-auto transition-transform duration-200 ${open ? "translate-x-0" : "translate-x-full"} md:static md:translate-x-0 md:min-h-screen md:z-auto`}
+      dir="rtl"
+    >
+      <button onClick={() => setOpen(false)} aria-label="סגירת תפריט" className="md:hidden absolute top-5 left-4 w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center">✕</button>
       {/* Logo - סמל משולש/play בגרדיאנט המותג, כמו סימן "פרסום/שידור" */}
       <div className="px-6 py-7 flex items-center gap-2">
         <span className="text-2xl font-extrabold tracking-tight">Matara</span>
@@ -86,7 +107,10 @@ export default function Sidebar() {
                   filter === (p.userId || p.id) ? "bg-[var(--brand-solid)] text-white" : "text-white/50 hover:text-white hover:bg-white/10"
                 }`}
               >
-                {p.name}
+                <span className="inline-flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: colors[p.userId || p.id]?.dot }} />
+                  {p.name}
+                </span>
               </button>
             ))}
           </div>
@@ -101,6 +125,7 @@ export default function Sidebar() {
             <Link
               key={item.href}
               href={item.href}
+              onClick={() => setOpen(false)}
               className={`flex items-center justify-between px-4 py-3 rounded-xl text-sm font-medium transition-colors ${
                 active ? "bg-blue-600 text-white" : "text-white/60 hover:text-white hover:bg-white/5"
               }`}
@@ -116,6 +141,7 @@ export default function Sidebar() {
       <div className="px-4 pb-4">
         <Link
           href="/campaigns/new"
+          onClick={() => setOpen(false)}
           className="flex items-center justify-center gap-2 w-full brand-gradient hover:opacity-90 text-white rounded-full px-4 py-3 text-sm font-semibold transition-opacity shadow-lg shadow-cyan-500/20"
         >
           <span>קמפיין חדש</span>
@@ -140,5 +166,6 @@ export default function Sidebar() {
         </button>
       </div>
     </aside>
+    </>
   );
 }
