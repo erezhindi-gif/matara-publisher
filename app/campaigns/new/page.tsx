@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { getBusinessFilter } from "@/lib/businessFilter";
 import { pickOwnerProfile, waLinkFromPhone } from "@/lib/ownerProfile";
+import { IPhoneFrame, PostPreview } from "@/components/PostPreview";
 
 
 const DAY_NAMES = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי"];
@@ -33,126 +34,18 @@ type ProfileOption = {
   whatsappPhone: string | null;
 };
 
-const BG_GRADIENTS: Record<number, string> = {
-  1:  "linear-gradient(135deg,#1a1a2e,#16213e)",
-  2:  "linear-gradient(135deg,#c94b8a,#e8a0b4)",
-  3:  "linear-gradient(135deg,#f5e6d3,#e8d5c0)",
-  4:  "linear-gradient(135deg,#a8d8f0,#7ec8e3)",
-  5:  "linear-gradient(135deg,#d4b4f0,#f0b4d4)",
-  6:  "linear-gradient(135deg,#fff8f0,#ffeedd)",
-  7:  "linear-gradient(135deg,#90ee90,#32cd32)",
-  8:  "linear-gradient(135deg,#dc143c,#8b0000)",
-  9:  "linear-gradient(135deg,#ff7f7f,#ffb6c1,#87ceeb)",
-  10: "linear-gradient(135deg,#b0b0b0,#d3d3d3)",
-  11: "linear-gradient(135deg,#7b2d8b,#4a90d9)",
-  12: "linear-gradient(135deg,#1a0a00,#4a1a00)",
-  13: "linear-gradient(135deg,#ffd700,#ffa500)",
-  14: "linear-gradient(135deg,#90e0d0,#b0f0e0)",
-  15: "linear-gradient(135deg,#c8c8f0,#d8d8ff)",
-};
 
 // מסגרת אייפון סביב התצוגה המקדימה - כדי שזה ייראה כמו שהפוסט באמת יופיע
 // במסך טלפון, לא רק כרטיס פייסבוק שטוח בתוך הדף.
-// מידות ומראה נלקחו ישירות מבדיקת DOM חיה של app.ezpost.co.il/app/campaign/new
-// (מסגרת דקה 3px zinc-700, לא bezel שחור עבה, רוחב 272px, rounded-[37px])
-function IPhoneFrame({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="mx-auto w-[272px] relative">
-      <div className="relative w-full h-[560px] rounded-[37px] border-[3px] border-zinc-700 bg-white overflow-hidden shadow-2xl shadow-cyan-500/10">
-        {/* פס סטטוס */}
-        <div className="absolute top-0 inset-x-0 h-10 flex items-end justify-between px-6 pb-1.5 text-xs font-semibold text-gray-900 z-10">
-          <span>10:10</span>
-          <span className="flex items-center gap-1 text-[10px]">📶 🛜 🔋</span>
-        </div>
-        {/* מחריץ המצלמה (Dynamic Island) */}
-        <div className="absolute top-2 inset-x-0 flex justify-center z-10">
-          <div className="w-24 h-6 bg-[#0a0e17] rounded-full" />
-        </div>
-
-        {/* שורת אפליקציית פייסבוק */}
-        <div className="pt-10 px-4 pb-2 flex items-center justify-between border-b border-gray-100">
-          <div className="flex items-center gap-3 text-gray-800">
-            <span className="text-base">💬</span>
-            <span className="text-base">🔍</span>
-            <span className="text-base">➕</span>
-          </div>
-          <div className="text-lg font-bold text-blue-600" style={{ fontFamily: "Georgia, serif" }}>facebook</div>
-        </div>
-
-        <div className="px-2 pt-2 pb-6 h-[calc(560px-72px)] overflow-y-auto">
-          {children}
-        </div>
-
-        {/* פס הבית התחתון */}
-        <div className="absolute bottom-2 inset-x-0 flex justify-center">
-          <div className="w-32 h-1.5 bg-gray-900/80 rounded-full" />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-
-function FacebookPreview({ content, whatsappLink, whatsappMessage, imagePreviews, backgroundIndex }: { content: string; whatsappLink: string; whatsappMessage?: string; imagePreviews: string[]; backgroundIndex?: number | null }) {
-  const bg = backgroundIndex && !imagePreviews.length ? BG_GRADIENTS[backgroundIndex] : null;
-  const isDark = backgroundIndex && [1, 8, 11, 12].includes(backgroundIndex);
-  return (
-    <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
-      <div className="p-4 border-b border-gray-100">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full brand-gradient flex items-center justify-center text-white font-bold text-sm">M</div>
-          <div>
-            <div className="font-semibold text-sm text-gray-900">Matara Publisher</div>
-            <div className="text-xs text-gray-500">עכשיו · 🌍</div>
-          </div>
-        </div>
-      </div>
-      <div
-        className="p-4"
-        style={bg ? { background: bg, minHeight: "120px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" } : {}}
-      >
-        <pre
-          className="whitespace-pre-wrap font-sans text-sm leading-relaxed w-full"
-          style={bg ? { color: isDark ? "#fff" : "#000", fontWeight: 600, textAlign: "center" } : { color: "#111827" }}
-        >
-          {content || "תוכן הפוסט יופיע כאן..."}
-        </pre>
-        {whatsappMessage && (
-          <div className="mt-3 pt-3 border-t border-gray-100 w-full">
-            <span className="inline-flex items-center gap-2 bg-green-500 text-white text-sm font-medium px-4 py-2 rounded-full">📱 שלח הודעה בוואטסאפ</span>
-            <div className="text-xs text-gray-400 mt-1 truncate">&ldquo;{whatsappMessage}&rdquo;</div>
-          </div>
-        )}
-        {whatsappLink && !whatsappMessage && !bg && (
-          <div className="mt-3 pt-3 border-t border-gray-100">
-            <span className="text-green-600 text-sm">📱 {whatsappLink}</span>
-          </div>
-        )}
-        {imagePreviews.length > 0 && (
-          <div className={`mt-3 grid gap-1 ${imagePreviews.length === 1 ? "grid-cols-1" : "grid-cols-2"}`}>
-            {imagePreviews.map((src, i) => (
-              <img key={i} src={src} className="w-full object-cover rounded-lg max-h-48" />
-            ))}
-          </div>
-        )}
-      </div>
-      <div className="px-4 py-2 border-t border-gray-100 flex gap-4 text-xs text-gray-400">
-        <span>👍 אהבתי</span>
-        <span>💬 תגובה</span>
-        <span>↗️ שתף</span>
-      </div>
-    </div>
-  );
-}
-
 const HOURS = Array.from({ length: 14 }, (_, i) => i + 7); // 7:00-20:00
 
 function ScheduleStep({
-  form, imagePreviews, scheduleDays, setScheduleDays, scheduleTime, setScheduleTime,
+  form, profileName, imagePreviews, scheduleDays, setScheduleDays, scheduleTime, setScheduleTime,
   scheduleStartDate, setScheduleStartDate, existingCampaigns, templates, selectedTemplates, loading, onBack, onSave,
   dayTimes, setDayTimes, backgroundIndex,
 }: {
-  form: { content: string; whatsappLink: string; whatsappMessage?: string };
+  form: { content: string; whatsappLink: string; whatsappMessage?: string; emailLink?: string };
+  profileName?: string;
   imagePreviews: string[];
   scheduleDays: number[];
   setScheduleDays: (fn: (prev: number[]) => number[]) => void;
@@ -451,7 +344,7 @@ function ScheduleStep({
       <div className="lg:sticky lg:top-8 lg:self-start">
         <div className="text-sm text-gray-500 mb-3 font-medium text-center">תצוגה מקדימה</div>
         <IPhoneFrame>
-          <FacebookPreview content={form.content} whatsappLink={form.whatsappLink} whatsappMessage={form.whatsappMessage} imagePreviews={imagePreviews} backgroundIndex={backgroundIndex} />
+          <PostPreview profileName={profileName} content={form.content} whatsappLink={form.whatsappLink} whatsappMessage={form.whatsappMessage} emailLink={form.emailLink} images={imagePreviews} backgroundIndex={backgroundIndex} />
         </IPhoneFrame>
         {busyRanges.length > 0 && (
           <div className="mt-4 bg-white border border-gray-200 rounded-2xl p-4">
@@ -557,6 +450,7 @@ export default function NewCampaignPage() {
   }, [templates]);
 
   const ownerProfile = pickOwnerProfile(profileOptions, { isAdmin, sidebarFilter: effectiveFilter, sessionUserId });
+  const profileName = ownerProfile?.name;
   useEffect(() => {
     const fromProfile = waLinkFromPhone(ownerProfile?.whatsappPhone);
     if (fromProfile) {
@@ -878,7 +772,7 @@ export default function NewCampaignPage() {
             <div className="lg:sticky lg:top-8 lg:self-start">
               <div className="text-sm text-gray-500 mb-3 font-medium text-center">תצוגה מקדימה</div>
               <IPhoneFrame>
-                <FacebookPreview content={form.content} whatsappLink={form.whatsappLink} whatsappMessage={form.whatsappMessage} imagePreviews={imagePreviews} backgroundIndex={backgroundIndex} />
+                <PostPreview profileName={profileName} content={form.content} whatsappLink={form.whatsappLink} whatsappMessage={form.whatsappMessage} emailLink={form.emailLink} images={imagePreviews} backgroundIndex={backgroundIndex} />
               </IPhoneFrame>
             </div>
           </div>
@@ -987,6 +881,7 @@ export default function NewCampaignPage() {
         {step === "schedule" && (
           <ScheduleStep
             form={form}
+            profileName={profileName}
             imagePreviews={imagePreviews}
             scheduleDays={scheduleDays}
             setScheduleDays={setScheduleDays}

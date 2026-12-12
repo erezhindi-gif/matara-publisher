@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { liveInfo } from "@/lib/liveStatus";
+import { PostPreview } from "@/components/PostPreview";
+import { CampaignResults } from "@/components/CampaignResults";
 
 type Campaign = {
   id: string;
@@ -11,7 +13,10 @@ type Campaign = {
   content: string;
   status: string;
   whatsappLink: string | null;
+  whatsappMessage?: string | null;
   emailLink: string | null;
+  backgroundIndex?: number | null;
+  userId?: string | null;
   scheduledAt: string | null;
   recurring: boolean;
   createdAt: string;
@@ -24,6 +29,7 @@ type Template = {
   id: string;
   name: string;
   businessId: string;
+  userId?: string | null;
   groups: { id: string; fbGroupId: string; name: string; memberCount: number | null }[];
 };
 
@@ -107,7 +113,7 @@ export default function CampaignDetailPage() {
   const [dupMode, setDupMode] = useState<"template" | "groups">("template");
   const [dupContent, setDupContent] = useState("");
   const [dupScheduledAt, setDupScheduledAt] = useState("");
-  const [allGroups, setAllGroups] = useState<{ id: string; fbGroupId: string; name: string; memberCount: number | null }[]>([]);
+  const [profiles, setProfiles] = useState<{ userId: string | null; name: string }[]>([]);
 
   useEffect(() => {
     fetchCampaign();
@@ -123,10 +129,8 @@ export default function CampaignDetailPage() {
     }, 30000);
     fetch("/api/templates").then((r) => r.json()).then((data) => {
       setTemplates(Array.isArray(data) ? data : []);
-      const groups = (Array.isArray(data) ? data : []).flatMap((t: Template & { groups: { id: string; fbGroupId: string; name: string; memberCount: number | null }[] }) => t.groups);
-      const unique = groups.filter((g, i, arr) => arr.findIndex(x => x.id === g.id) === i);
-      setAllGroups(unique);
     });
+    fetch("/api/profiles").then((r) => r.json()).then((data) => { if (Array.isArray(data)) setProfiles(data); });
     return () => clearInterval(interval);
   }, [id]);
 
@@ -222,8 +226,12 @@ export default function CampaignDetailPage() {
         title: campaign.title,
         content: dupContent || campaign.content,
         whatsappLink: campaign.whatsappLink,
+        whatsappMessage: campaign.whatsappMessage || null,
         emailLink: campaign.emailLink,
         imageUrls: campaign.imageUrls,
+        backgroundIndex: campaign.backgroundIndex ?? null,
+        // השכפול שייך לאותו פרופיל כמו המקור (קודם: למי שלחץ "שכפל" - אצל מנהל = הפרופיל הלא נכון)
+        ownerUserId: campaign.userId || undefined,
         scheduledAt: dupScheduledAt ? new Date(dupScheduledAt).toISOString() : campaign.scheduledAt,
         templateIds: dupMode === "template" ? dupTemplates : [],
         groupIds: dupMode === "groups" ? dupGroupIds : [],
@@ -278,7 +286,11 @@ export default function CampaignDetailPage() {
   if (!campaign) return <div className="min-h-screen bg-gray-50 flex items-center justify-center">לא נמצא</div>;
 
   const statusInfo = liveInfo(campaign);
-  const businessTemplates = templates.filter((t) => t.businessId === campaign.business.id);
+  // הקמפיין יוצא מהפייסבוק של בעליו - לכן בעריכה ובשכפול מוצגות רק התבניות/הקבוצות שלו
+  // (קודם: כל התבניות של העסק, כולל של פרופילים אחרים באותו עסק)
+  const businessTemplates = templates.filter((t) => !campaign.userId || t.userId === campaign.userId || !t.userId);
+  const allGroups = businessTemplates.flatMap((t) => t.groups).filter((g, i, arr) => arr.findIndex((x) => x.fbGroupId === g.fbGroupId) === i);
+  const ownerName = profiles.find((p) => p.userId && p.userId === campaign.userId)?.name;
 
   return (
     <main className="min-h-screen bg-gray-50 text-gray-900 p-8" dir="rtl">
@@ -306,15 +318,9 @@ export default function CampaignDetailPage() {
               <div className="text-sm text-gray-500">{campaign.business.name}</div>
             </div>
 
-            <div className="bg-white border border-gray-200 rounded-2xl p-5 mb-5">
-              <div className="text-sm text-gray-500 mb-3">תוכן הפוסט</div>
-              <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed">{campaign.content}</pre>
-              {(campaign.whatsappLink || campaign.emailLink) && (
-                <div className="mt-4 pt-4 border-t border-gray-200 space-y-1">
-                  {campaign.whatsappLink && <div className="text-xs text-gray-500">וואטסאפ: <span className="text-green-600">{campaign.whatsappLink}</span></div>}
-                  {campaign.emailLink && <div className="text-xs text-gray-500">מייל: <span className="text-blue-600">{campaign.emailLink}</span></div>}
-                </div>
-              )}
+            <div className="mb-5">
+              <div className="text-sm text-gray-500 mb-2">איך הפוסט ייראה בקבוצה</div>
+              <PostPreview profileName={ownerName} content={campaign.content} whatsappLink={campaign.whatsappLink} whatsappMessage={campaign.whatsappMessage} emailLink={campaign.emailLink} images={campaign.imageUrls || []} backgroundIndex={campaign.backgroundIndex} />
             </div>
 
             {campaign.scheduledAt && (
@@ -397,39 +403,17 @@ export default function CampaignDetailPage() {
             )}
 
             {campaign.posts.length > 0 && (
-              <div className="bg-white border border-gray-200 rounded-2xl p-5">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="text-sm text-gray-500">
-                    {campaign.posts.filter(p => p.status === "published").length}/{campaign.posts.length} קבוצות פורסמו
-                  </div>
-                  {campaign.posts.some(p => p.status === "failed") && (
-                    <button
-                      onClick={async () => {
-                        await fetch(`/api/campaigns/${id}`, {
-                          method: "PATCH",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ retryFailed: true }),
-                        });
-                        fetchCampaign();
-                      }}
-                      className="text-xs bg-orange-100 hover:bg-orange-200 text-orange-700 px-3 py-1.5 rounded-lg transition-colors"
-                    >
-                      🔄 נסה שוב נכשלים
-                    </button>
-                  )}
-                </div>
-                <div className="space-y-2 max-h-60 overflow-y-auto">
-                  {campaign.posts.map((p) => (
-                    <div key={p.id} className="flex items-center justify-between text-sm">
-                      <a href={`https://www.facebook.com/groups/${p.fbGroupId}`} target="_blank" rel="noopener noreferrer" title="פתיחת הקבוצה בפייסבוק" className="text-gray-700 hover:text-blue-600 hover:underline">{p.groupName}</a>
-                      <span className={p.status === "published" ? "text-green-600" : p.status === "failed" ? "text-red-600" : p.status === "running" ? "text-purple-600" : p.status === "needs_membership_answer" ? "text-orange-600" : p.status === "group_suspended" ? "text-orange-600" : p.status === "pending_admin" ? "text-amber-600" : p.status === "pending_limit" ? "text-orange-600" : "text-gray-400"}>
-                        {p.status === "published" ? "✓ פורסם" : p.status === "failed" ? "✗ נכשל" : p.status === "running" ? "⏳ מפרסם..." : p.status === "needs_membership_answer" ? "🔒 דורש מענה על שאלות הצטרפות" : p.status === "group_suspended" ? "🛑 הקבוצה מושהית" : p.status === "cancelled" ? "⊘ בוטל" : p.status === "pending_admin" ? "⏸ ממתין לאישור מנהל הקבוצה" : p.status === "pending_limit" ? "⛔ הקבוצה במגבלת פוסטים ממתינים" : "ממתין"}
-                        {(p.status === "published" || p.status === "pending_admin") && p.error?.includes("blob-preview בדיאלוג: כן") && <span title="פורסם עם תמונה (אומת)" className="mr-1">📷</span>}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <CampaignResults
+                posts={campaign.posts}
+                onRetryFailed={async () => {
+                  await fetch(`/api/campaigns/${id}`, {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ retryFailed: true }),
+                  });
+                  fetchCampaign();
+                }}
+              />
             )}
           </>
         )}
@@ -469,6 +453,10 @@ export default function CampaignDetailPage() {
                   ))}
                 </div>
               )}
+              <div className="mt-4">
+                <div className="text-xs text-gray-500 mb-2">תצוגה מקדימה</div>
+                <PostPreview profileName={ownerName} content={editContent} whatsappLink={campaign.whatsappLink} whatsappMessage={campaign.whatsappMessage} emailLink={campaign.emailLink} images={[...keepImageUrls, ...editImagePreviews]} backgroundIndex={campaign.backgroundIndex} />
+              </div>
             </div>
 
             <div className="bg-white border border-gray-200 rounded-2xl p-5">
@@ -604,6 +592,10 @@ export default function CampaignDetailPage() {
                 value={dupContent}
                 onChange={(e) => setDupContent(e.target.value)}
               />
+              <div className="mt-4">
+                <div className="text-xs text-gray-500 mb-2">תצוגה מקדימה של העותק</div>
+                <PostPreview profileName={ownerName} content={dupContent} whatsappLink={campaign.whatsappLink} whatsappMessage={campaign.whatsappMessage} emailLink={campaign.emailLink} images={campaign.imageUrls || []} backgroundIndex={campaign.backgroundIndex} />
+              </div>
             </div>
 
             {/* Date/time */}
@@ -659,8 +651,8 @@ export default function CampaignDetailPage() {
                     <label key={g.id} className="flex items-center gap-3 p-2.5 bg-gray-50 rounded-xl cursor-pointer hover:bg-gray-100">
                       <input
                         type="checkbox"
-                        checked={dupGroupIds.includes(g.id)}
-                        onChange={(e) => setDupGroupIds(d => e.target.checked ? [...d, g.id] : d.filter(x => x !== g.id))}
+                        checked={dupGroupIds.includes(g.fbGroupId)}
+                        onChange={(e) => setDupGroupIds(d => e.target.checked ? [...d, g.fbGroupId] : d.filter(x => x !== g.fbGroupId))}
                         className="w-4 h-4"
                       />
                       <div className="flex-1 min-w-0">
