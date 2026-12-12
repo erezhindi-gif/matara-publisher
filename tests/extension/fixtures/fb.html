@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<!--
+  "פייסבוק מדומה" לבדיקות התוסף. לא העתק של פייסבוק - רק המבנה שהתוסף נשען עליו
+  (role=dialog, role=textbox, input[type=file], כפתור "פרסום", באנרים), כפי שתועד
+  ב-references/WORKING-STATES.md. התרחיש נקבע לפי כתובת: /groups/<scenario>.
+  כשפייסבוק משנה את ה-DOM האמיתי - מעדכנים כאן את התרחיש "today" ואת הבדיקות.
+-->
+<html lang="he" dir="rtl">
+<head><meta charset="utf-8"><title>Fake Group</title></head>
+<body>
+<div role="banner"><a href="/groups/">קבוצות</a><img alt="נועה מילנה" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></div>
+<div role="main" id="main"></div>
+<script>
+(function () {
+  const parts = location.pathname.split("/").filter(Boolean);
+  const scenario = parts[0] === "groups" ? (parts[1] || "home") : "home";
+  const flags = new Set(scenario.split("-"));
+  const main = document.getElementById("main");
+  window.__scenario = scenario;
+  const record = (kind, data) => fetch("/__record", { method: "POST", body: JSON.stringify({ kind, scenario, ...data }) }).catch(() => {});
+
+  if (flags.has("suspended")) {
+    main.insertAdjacentHTML("beforeend", `<div>הקבוצה מושהית</div><div>מנהל השהה את הקבוצה הזו</div>`);
+  }
+  if (flags.has("pendingbanner")) {
+    main.insertAdjacentHTML("beforeend", `<div id="pb">בהמתנה לאישור מנהל – 2 פוסטים</div><div>הפוסט שלך ממתין</div>`);
+  }
+
+  // כפתור פתיחת תיבת הכתיבה (בפייסבוק: "כאן כותבים...")
+  const opener = document.createElement("div");
+  opener.setAttribute("role", "button");
+  opener.textContent = flags.has("fbchanged") ? "שתפו משהו עם הקבוצה" : "כאן כותבים...";
+  main.appendChild(opener);
+
+  // פיד עם פוסטים קיימים (כפתורי "שתף" בפיד - לפני הדיאלוג ב-DOM)
+  const feed = document.createElement("div");
+  feed.setAttribute("role", "feed");
+  feed.innerHTML = `<div role="article">פוסט ישן <div role="button">${flags.has("sharefirst") ? "שתף" : "שיתוף"}</div></div>`;
+  main.appendChild(feed);
+
+  let dialog = null;
+  let textbox = null;
+  let postBtn = null;
+
+  function makeTextbox() {
+    const tb = document.createElement("div");
+    tb.setAttribute("contenteditable", "true");
+    tb.setAttribute("role", "textbox");
+    tb.setAttribute("aria-placeholder", "יצירת פוסט ציבורי...");
+    tb.style.minHeight = "40px";
+    tb.style.border = "1px solid #ccc";
+    let enableTimer = null;
+    tb.addEventListener("input", () => {
+      const has = tb.textContent.trim().length > 0;
+      clearTimeout(enableTimer);
+      if (!has) { postBtn.setAttribute("aria-disabled", "true"); return; }
+      // slowbtn: הכפתור נשאר disabled זמן מה (כמו בזמן טעינת תצוגת wa.me)
+      enableTimer = setTimeout(() => postBtn.setAttribute("aria-disabled", "false"), flags.has("slowbtn") ? 700 : 0);
+    });
+    if (flags.has("textlost")) {
+      // הפוקוס הראשון "נבלע" ברינדור מחדש - הטקסט הראשון שמוקלד הולך לאיבוד
+      tb.addEventListener("focus", () => {
+        if (window.__lostOnce) return; window.__lostOnce = true;
+        setTimeout(() => { const fresh = makeTextbox(); tb.replaceWith(fresh); textbox = fresh; }, 30);
+      });
+    }
+    return tb;
+  }
+
+  function openComposer() {
+    if (dialog) return;
+    dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-label", "יצירת פוסט");
+    dialog.innerHTML = `<h2>יצירת פוסט</h2>
+      <img alt="נועה מילנה" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
+      <img alt="קבוצה ציבורית" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
+      <div class="preview"></div>`;
+    textbox = makeTextbox();
+    dialog.appendChild(textbox);
+    if (!flags.has("nofileinput")) {
+      const file = document.createElement("input");
+      file.type = "file"; file.accept = "image/*"; file.style.display = "none";
+      file.addEventListener("change", () => {
+        if (flags.has("noimage") || !file.files.length) return;
+        setTimeout(() => {
+          const img = document.createElement("img");
+          img.src = URL.createObjectURL(file.files[0]);
+          dialog.querySelector(".preview").appendChild(img);
+          // כמו React בפייסבוק: אחרי הוספת תמונה תיבת הכתיבה נבנית מחדש וריקה
+          const fresh = makeTextbox(); textbox.replaceWith(fresh); textbox = fresh;
+        }, 150);
+      });
+      dialog.appendChild(file);
+    }
+    postBtn = document.createElement("div");
+    postBtn.setAttribute("role", "button");
+    postBtn.setAttribute("aria-disabled", "true");
+    postBtn.textContent = flags.has("fbchangedbtn") ? "שליחה" : "פרסום";
+    postBtn.addEventListener("click", onPost);
+    dialog.appendChild(postBtn);
+    document.body.appendChild(dialog); // portal - בסוף ה-body, אחרי הפיד
+  }
+
+  function onPost() {
+    if (postBtn.getAttribute("aria-disabled") === "true") return;
+    const text = textbox.innerText;
+    const hasImage = !!dialog.querySelector('img[src^="blob:"]');
+    if (flags.has("stuck")) return;
+    if (flags.has("membership")) {
+      dialog.insertAdjacentHTML("beforeend", `<div>בדיקת השתתפות</div><div>האם את/ה מקבל את כללי הקבוצה?</div>`);
+      return;
+    }
+    if (flags.has("limit")) {
+      dialog.insertAdjacentHTML("beforeend", `<div>הגעת למגבלה של תוכן בהמתנה. מקבל את כללי הקבוצה</div>`);
+      return;
+    }
+    dialog.remove(); dialog = null;
+    if (flags.has("pendingadmin")) {
+      document.body.insertAdjacentHTML("beforeend", `<div role="alert">הפוסט שלך ממתין לאישור מנהל</div>`);
+      record("pending", { text, hasImage });
+      return;
+    }
+    const art = document.createElement("div");
+    art.setAttribute("role", "article");
+    art.textContent = text;
+    feed.prepend(art);
+    record("published", { text, hasImage });
+  }
+
+  opener.addEventListener("click", openComposer);
+  window.addEventListener("beforeunload", (e) => { if (dialog && textbox && textbox.textContent) { e.preventDefault(); e.returnValue = ""; } });
+})();
+</script>
+</body>
+</html>
