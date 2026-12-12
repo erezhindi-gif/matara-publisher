@@ -2,16 +2,21 @@ async function init() {
   const manifest = chrome.runtime.getManifest();
   document.getElementById("version").textContent = `גרסה ${manifest.version}`;
 
-  const { apiToken, userName, userEmail } = await chrome.storage.local.get(["apiToken", "userName", "userEmail"]);
+  const { apiToken, userName, userEmail, identityConflict } = await chrome.storage.local.get(["apiToken", "userName", "userEmail", "identityConflict"]);
 
   if (apiToken && userName) {
     document.getElementById("dot").className = "dot dot-green";
     document.getElementById("statusText").textContent = "מחובר ופעיל";
-    document.getElementById("statusSub").textContent = "בודק פוסטים כל 30 שניות";
+    document.getElementById("statusSub").textContent = "בודק פוסטים כל דקה";
     document.getElementById("userBox").style.display = "block";
     document.getElementById("userName").textContent = userName;
     document.getElementById("userEmail").textContent = userEmail || "";
     document.getElementById("footer").textContent = "פרסום ברקע פעיל";
+    if (identityConflict?.siteEmail) {
+      // מישהו אחר מחובר לאתר בדפדפן הזה - התוסף ממשיך לפרסם רק בשם המשתמש שלמעלה
+      document.getElementById("dot").className = "dot dot-yellow";
+      document.getElementById("footer").textContent = `שים לב: באתר מחובר ${identityConflict.siteEmail} - התוסף ממשיך לפרסם רק בשם ${userName}`;
+    }
   } else {
     document.getElementById("dot").className = "dot dot-yellow";
     document.getElementById("statusText").textContent = "לא מחובר";

@@ -28,22 +28,27 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   }
 });
 
+// 2026-12, שני תיקונים:
+// 1. בידוד: התוסף מחזיק טוקן של פרופיל אחד (נועה). אם מישהו אחר (למשל האדמין) נכנס
+//    לאתר באותו דפדפן, עד עכשיו התוסף עבר בשקט לטוקן שלו - והיה מפרסם את הקמפיינים
+//    שלו מחשבון הפייסבוק של נועה. עכשיו: נשארים עם הפרופיל הקיים ומסמנים התנגשות
+//    (מוצג בחלונית התוסף). מעבר לפרופיל אחר רק אחרי שהטוקן הקיים נדחה (401) והוסר.
+// 2. הקריאה ל-/api/extension/jobs כאן (רק כדי לקבל שם) *תפסה* פוסט ממתין וזרקה אותו -
+//    הוא נשאר "running" 10 דקות. השם מגיע עכשיו מ-/api/extension/token עצמו.
 async function autoLogin() {
   try {
     const res = await fetch(`${API_BASE}/api/extension/token`, { credentials: "include" });
-    if (!res.ok) { await chrome.storage.local.remove(["apiToken", "userName", "userEmail"]); return; }
-    const { token } = await res.json();
+    if (!res.ok) { await chrome.storage.local.remove(["apiToken", "userName", "userEmail", "identityConflict"]); return; }
+    const { token, user } = await res.json();
     if (!token) return;
-    const { apiToken } = await chrome.storage.local.get("apiToken");
-    if (apiToken !== token) {
-      await chrome.storage.local.set({ apiToken: token });
-      const { deviceId } = await chrome.storage.local.get("deviceId");
-      const jobsRes = await fetch(`${API_BASE}/api/extension/jobs?token=${token}&deviceId=${deviceId || ""}`);
-      if (jobsRes.ok) {
-        const { user } = await jobsRes.json();
-        if (user) await chrome.storage.local.set({ userName: user.name, userEmail: user.email });
-      }
+    const { apiToken, userEmail } = await chrome.storage.local.get(["apiToken", "userEmail"]);
+    if (apiToken && userEmail && user?.email && user.email !== userEmail) {
+      await chrome.storage.local.set({ identityConflict: { siteEmail: user.email, at: Date.now() } });
+      return;
     }
+    await chrome.storage.local.remove("identityConflict");
+    if (apiToken !== token) await chrome.storage.local.set({ apiToken: token });
+    if (user) await chrome.storage.local.set({ userName: user.name, userEmail: user.email });
   } catch {}
 }
 
@@ -139,7 +144,7 @@ async function tick() {
       // בדוק פוסטים - במצב שקט רק כל IDLE_EVERY_N_TICKS דקות
       const checkJobs = idleTicks < 2 || now - (st.lastJobsAt || 0) >= IDLE_EVERY_N_TICKS * 60000 - 10000;
       const jobsRes = checkJobs ? await fetch(`${API_BASE}/api/extension/jobs?token=${apiToken}&deviceId=${deviceId || ""}`) : null;
-      if (jobsRes && jobsRes.status === 401) { await chrome.storage.local.remove("apiToken"); }
+      if (jobsRes && jobsRes.status === 401) { await chrome.storage.local.remove(["apiToken", "userName", "userEmail"]); }
       if (jobsRes && jobsRes.ok) {
         const { posts, user, profile } = await jobsRes.json();
         idleTicks = posts && posts.length > 0 ? 0 : idleTicks + 1;

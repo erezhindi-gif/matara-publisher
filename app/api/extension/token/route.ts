@@ -19,7 +19,9 @@ export async function GET() {
     user = await prisma.user.update({ where: { id: userId }, data: { apiToken: token, apiTokenExpiresAt: newTokenExpiry() } });
   }
 
-  return NextResponse.json({ token: user.apiToken });
+  // name/email: התוסף משווה למי שהוא כבר מחובר - כדי לא לעבור בשקט למשתמש אחר
+  // שנכנס לאתר באותו דפדפן (ראה autoLogin ב-extension/background.js)
+  return NextResponse.json({ token: user.apiToken, user: { name: user.name, email: user.email } });
 }
 
 export async function POST() {
