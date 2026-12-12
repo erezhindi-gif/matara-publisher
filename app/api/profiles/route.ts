@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/session";
 import bcrypt from "bcryptjs";
 import { lastSeenByUser } from "@/lib/extensionPulse";
+import { parsePosting, normalizePosting, serializePosting } from "@/lib/postingWindow";
 
 export async function GET() {
   const auth = await requireUser();
@@ -16,7 +17,7 @@ export async function GET() {
   });
   // מתי התוסף של כל פרופיל פנה לשרת לאחרונה - כדי לראות מיד מחשב כבוי / תוסף תקוע
   const seen = await lastSeenByUser(profiles.map(p => p.userId).filter((x): x is string => !!x));
-  return NextResponse.json(profiles.map(p => ({ ...p, extensionLastSeenAt: p.userId ? seen[p.userId] || null : null })));
+  return NextResponse.json(profiles.map(p => ({ ...p, posting: parsePosting(p.edgeProfile), extensionLastSeenAt: p.userId ? seen[p.userId] || null : null })));
 }
 
 // הקמת פרופיל חדש - אין הגבלה על מספר הפרופילים. כל פרופיל = משתמש נפרד (כניסה משלו,
@@ -73,6 +74,7 @@ export async function POST(req: NextRequest) {
         dailyLimit: Math.min(200, Math.max(1, parseInt(body.dailyLimit) || 150)),
         whatsappPhone: body.whatsappPhone || null,
         userId: user.id,
+        ...(body.posting && typeof body.posting === "object" ? { edgeProfile: serializePosting(normalizePosting(body.posting)) } : {}),
       },
       include: { business: true },
     });

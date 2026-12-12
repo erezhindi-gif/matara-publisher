@@ -2,9 +2,11 @@ import { prisma } from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser, canAccess, notFound } from "@/lib/session";
 import bcrypt from "bcryptjs";
+import { normalizePosting, serializePosting } from "@/lib/postingWindow";
 
 // רק השדות שהדשבורד עורך. לא userId/businessId - אחרת אפשר להעביר פרופיל למשתמש אחר
-const EDITABLE = ["name", "fbUsername", "edgeProfile", "dailyLimit", "whatsappPhone", "isActive"] as const;
+// edgeProfile לא נערך ישירות - הוא מחזיק את הגדרות שעות הפרסום (body.posting, ראה lib/postingWindow.ts)
+const EDITABLE = ["name", "fbUsername", "dailyLimit", "whatsappPhone", "isActive"] as const;
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireUser();
@@ -18,6 +20,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const data: Record<string, unknown> = {};
   for (const key of EDITABLE) if (key in body) data[key] = body[key];
   // תקרה קשיחה: 200 פוסטים ביום לפרופיל (הגנה מחסימת פייסבוק)
+  if (body.posting && typeof body.posting === "object") data.edgeProfile = serializePosting(normalizePosting(body.posting));
   if ("dailyLimit" in data) data.dailyLimit = Math.min(200, Math.max(1, parseInt(String(data.dailyLimit)) || 150));
 
   // שינוי סיסמת הכניסה של המשתמש המקושר - מנהל בלבד

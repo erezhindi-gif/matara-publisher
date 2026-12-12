@@ -3,6 +3,7 @@ import { validateApiToken, extToken, extDeviceId } from "@/lib/apiToken";
 import { getProfileWithRollingReset } from "@/lib/profileLimit";
 import { NextRequest, NextResponse } from "next/server";
 import { extensionPulse } from "@/lib/extensionPulse";
+import { parsePosting, secondsUntilWindow, randomGapMs } from "@/lib/postingWindow";
 
 export async function GET(req: NextRequest) {
   const token = extToken(req);
@@ -48,11 +49,12 @@ export async function GET(req: NextRequest) {
 
   if (remaining <= 0) return reply([], 15 * 60);
 
-  // פיזור לאורך היום: פוסט אחד בכל פעם, ומרווח אקראי 3-6 דקות בין פוסטים
-  // לאותו פרופיל (משותף לכל הקמפיינים שלו - אין התנגשות בין קמפיינים).
-  // ~13 פוסטים בשעה => 200 פוסטים מתפרסים על ~15 שעות, בלי פרצים.
-  const MIN_GAP_MS = 3 * 60 * 1000;
-  const MAX_GAP_MS = 6 * 60 * 1000;
+  // פיזור לאורך היום: פוסט אחד בכל פעם, ומרווח אקראי בין פוסטים לאותו פרופיל
+  // (משותף לכל הקמפיינים שלו). שעות הפרסום והמרווח נקבעים לכל פרופיל בדף הפרופילים
+  // (ברירת מחדל: כל היום, 3-6 דקות). מחוץ לשעות - התוסף מקבל "חזור בעוד X" ולא שואל בינתיים.
+  const posting = parsePosting(profile?.edgeProfile);
+  const untilWindow = secondsUntilWindow(posting, now);
+  if (untilWindow > 0) return reply([], untilWindow);
   if (profile?.nextPostAt && profile.nextPostAt > now) {
     return reply([], Math.ceil((profile.nextPostAt.getTime() - now.getTime()) / 1000));
   }
@@ -85,7 +87,7 @@ export async function GET(req: NextRequest) {
 
     // שריון חלון הזמן אטומית - שתי בקשות במקביל לא יקבלו שתיהן פוסט
     if (profile) {
-      const gap = MIN_GAP_MS + Math.random() * (MAX_GAP_MS - MIN_GAP_MS);
+      const gap = randomGapMs(posting);
       const reserved = await tx.profile.updateMany({
         where: { id: profile.id, OR: [{ nextPostAt: null }, { nextPostAt: { lte: now } }] },
         data: { nextPostAt: new Date(now.getTime() + gap) },

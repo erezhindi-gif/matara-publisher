@@ -17,7 +17,17 @@ type Profile = {
   business: { name: string; type: string };
   userId: string | null;
   extensionLastSeenAt?: string | null;
+  posting?: Posting;
 };
+
+type Posting = { startHour: number; endHour: number; minGapMin: number; maxGapMin: number };
+const DEFAULT_POSTING: Posting = { startHour: 0, endHour: 24, minGapMin: 3, maxGapMin: 6 };
+const hourLabel = (h: number) => `${String(h % 24).padStart(2, "0")}:00`;
+function postingText(p?: Posting): string {
+  const x = p || DEFAULT_POSTING;
+  const hours = x.startHour === 0 && x.endHour === 24 ? "כל היום" : `${hourLabel(x.startHour)}-${hourLabel(x.endHour)}`;
+  return `${hours}, כל ${x.minGapMin}-${x.maxGapMin} דק'`;
+}
 
 // מתי התוסף של הפרופיל פנה לשרת לאחרונה. התוסף פונה לפחות פעם ב-5 דקות כשהמחשב
 // דולק, אז יותר מ-15 דקות = מחשב כבוי, כרום סגור או תוסף תקוע.
@@ -42,7 +52,7 @@ export default function ProfilesPage() {
   const [form, setForm] = useState({ name: "", fbUsername: "", edgeProfile: "Default", businessId: userBusinessId, businessName: "", dailyLimit: 150, whatsappPhone: "", workerEmail: "", workerPassword: "" });
   const [businessFilter, setBusinessFilterState] = useState(() => getBusinessFilter());
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editForm, setEditForm] = useState({ name: "", fbUsername: "", edgeProfile: "Default", dailyLimit: 150, whatsappPhone: "" });
+  const [editForm, setEditForm] = useState({ name: "", fbUsername: "", dailyLimit: 150, whatsappPhone: "", posting: DEFAULT_POSTING });
   const [newPassword, setNewPassword] = useState("");
   const [businesses, setBusinesses] = useState<{ id: string; name: string }[]>([]);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -106,7 +116,7 @@ export default function ProfilesPage() {
   function startEdit(p: Profile) {
     setEditingId(p.id);
     setNewPassword("");
-    setEditForm({ name: p.name, fbUsername: p.fbUsername, edgeProfile: p.edgeProfile, dailyLimit: p.dailyLimit, whatsappPhone: p.whatsappPhone || "" });
+    setEditForm({ name: p.name, fbUsername: p.fbUsername, dailyLimit: p.dailyLimit, whatsappPhone: p.whatsappPhone || "", posting: p.posting || DEFAULT_POSTING });
   }
 
   async function saveEdit() {
@@ -276,6 +286,32 @@ export default function ProfilesPage() {
                       <input type="number" className="w-full border border-gray-300 rounded-xl p-2.5 text-sm" max={200} value={editForm.dailyLimit} onChange={e => setEditForm({...editForm, dailyLimit: parseInt(e.target.value)||150})} />
                     </div>
                   </div>
+                  <div className="bg-gray-50 border border-gray-200 rounded-xl p-3">
+                    <div className="text-xs font-medium text-gray-700 mb-2">🕐 מתי לפרסם (שעון ישראל)</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="text-xs text-gray-500">משעה
+                        <select className="w-full border border-gray-300 rounded-lg p-2 text-sm mt-1 bg-white" value={editForm.posting.startHour}
+                          onChange={e => setEditForm({...editForm, posting: {...editForm.posting, startHour: parseInt(e.target.value)}})}>
+                          {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+                        </select>
+                      </label>
+                      <label className="text-xs text-gray-500">עד שעה
+                        <select className="w-full border border-gray-300 rounded-lg p-2 text-sm mt-1 bg-white" value={editForm.posting.endHour}
+                          onChange={e => setEditForm({...editForm, posting: {...editForm.posting, endHour: parseInt(e.target.value)}})}>
+                          {Array.from({ length: 24 }, (_, i) => i + 1).map(h => <option key={h} value={h}>{h === 24 ? "24:00 (חצות)" : hourLabel(h)}</option>)}
+                        </select>
+                      </label>
+                      <label className="text-xs text-gray-500">הפסקה בין פוסטים: לפחות (דקות)
+                        <input type="number" min={2} max={120} className="w-full border border-gray-300 rounded-lg p-2 text-sm mt-1" value={editForm.posting.minGapMin}
+                          onChange={e => setEditForm({...editForm, posting: {...editForm.posting, minGapMin: parseInt(e.target.value) || 3}})} />
+                      </label>
+                      <label className="text-xs text-gray-500">ולכל היותר (דקות)
+                        <input type="number" min={2} max={180} className="w-full border border-gray-300 rounded-lg p-2 text-sm mt-1" value={editForm.posting.maxGapMin}
+                          onChange={e => setEditForm({...editForm, posting: {...editForm.posting, maxGapMin: parseInt(e.target.value) || 6}})} />
+                      </label>
+                    </div>
+                    <p className="text-xs text-gray-400 mt-2">בכל פעם נבחרת הפסקה אקראית בטווח - נראה טבעי יותר לפייסבוק. 00:00 עד 24:00 = כל היום.</p>
+                  </div>
                   <div>
                     <label className="block text-xs text-gray-500 mb-1">📱 מספר וואטסאפ (לקישור בפוסטים)</label>
                     <input className="w-full border border-gray-300 rounded-xl p-2.5 text-sm" placeholder="0500000000" dir="ltr" value={editForm.whatsappPhone} onChange={e => setEditForm({...editForm, whatsappPhone: e.target.value})} />
@@ -317,6 +353,7 @@ export default function ProfilesPage() {
               <div className="border-t border-gray-100 pt-3 flex items-center justify-between">
                 <div className="flex gap-4 text-xs text-gray-500">
                   <span>מגבלה: <span className="font-medium text-gray-700">{p.dailyLimit}</span>/יום</span>
+                  <span>🕐 <span className="font-medium text-gray-700">{postingText(p.posting)}</span></span>
                   <span>היום: <span className={`font-medium ${(p.postsToday || 0) > p.dailyLimit * 0.8 ? "text-red-600" : "text-gray-700"}`}>{p.postsToday || 0}</span></span>
                 </div>
               </div>
