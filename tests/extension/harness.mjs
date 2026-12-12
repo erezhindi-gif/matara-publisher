@@ -21,7 +21,7 @@ const FIXTURE = fs.readFileSync(path.join(here, "fixtures/fb.html"), "utf8");
 export const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 export const IMAGE_URL = "https://images.test/campaign.png";
 
-export async function createHarness({ timeScale = 0.15, apiResponses = {}, failApi = null, fbUserName = "נועה מילנה" } = {}) {
+export async function createHarness({ timeScale = 0.15, apiResponses = {}, failApi = null, fbUserName = "נועה מילנה", publishTimeoutMs = undefined } = {}) {
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
   const recorded = []; // מה שהדף המדומה "פרסם"
@@ -106,6 +106,7 @@ export async function createHarness({ timeScale = 0.15, apiResponses = {}, failA
       sendCommand({ tabId }, method, params, cb) {
         const t = tabs.get(tabId);
         if (!t?.cdp) return withErr(cb, "Debugger is not attached to the tab");
+        if (harness.hangCdp && harness.hangCdp === method) return; // מדמה פקודה שלא חוזרת אף פעם
         t.cdp.send(method, params || {}).then((r) => withErr(cb, null, r), (e) => withErr(cb, e.message));
       },
       onEvent: { addListener: (l) => debuggerListeners.add(l), removeListener: (l) => debuggerListeners.delete(l) },
@@ -164,6 +165,7 @@ export async function createHarness({ timeScale = 0.15, apiResponses = {}, failA
   }
 
   const ctx = {
+    __PUBLISH_TIMEOUT_MS: publishTimeoutMs,
     chrome: chromeApi,
     fetch: fakeFetch,
     Response, URL, console, btoa, atob, Uint8Array, Promise, Date, Math, JSON, Map, Set, Array, Object, String, Error,
@@ -174,11 +176,12 @@ export async function createHarness({ timeScale = 0.15, apiResponses = {}, failA
   const code = fs.readFileSync(path.join(ROOT, "extension/background.js"), "utf8");
   vm.runInContext(code, ctx, { filename: "background.js" });
   // פונקציות שאינן גלובליות (let/const) - חושפים לבדיקות
-  vm.runInContext("globalThis.__ext = { publishPost, syncGroups, healthCheck: typeof healthCheck === 'function' ? healthCheck : null, updatePostStatus, autoLogin, tick }", ctx);
+  vm.runInContext("globalThis.__ext = { publishPost, syncGroups, healthCheck: typeof healthCheck === 'function' ? healthCheck : null, updatePostStatus, autoLogin, tick, publishWithWatchdog }", ctx);
   store.deviceId = "device_test";
 
   return {
     setFailApi(fn) { harness.failApi = fn; },
+    setHangCdp(method) { harness.hangCdp = method; },
     dialogs,
     ext: ctx.__ext,
     ctx,

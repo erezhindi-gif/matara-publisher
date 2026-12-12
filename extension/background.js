@@ -182,7 +182,7 @@ async function tick() {
         }
         if (posts && posts.length > 0) {
           for (const post of posts) {
-            await publishPost(post, apiToken, user);
+            await publishWithWatchdog(post, apiToken, user);
             // עיכוב אקראי 20-60 שניות בין פרסומים לאותו פרופיל - לא מרווח קבוע.
             // (היה 2-5 דקות - קוצר כי תבנית של 60 קבוצות הייתה לוקחת 3-4 שעות)
             const delayMs = (20 + Math.random() * 40) * 1000;
@@ -244,6 +244,33 @@ function detachDialogAutoAccept(listener) {
   if (listener) { try { chrome.debugger.onEvent.removeListener(listener); } catch {} }
 }
 
+// 2026-12 מגן תקיעות: אם פקודה לכרום/פייסבוק לא חוזרת אף פעם (קורה - callback שלא נקרא),
+// publishPost נתקע לנצח, ה-keepAlive שלו מחזיק את התוסף ער, ו-tick לא רץ יותר =
+// הפרופיל מפסיק לפרסם בלי שום שגיאה. עכשיו: אחרי 8 דקות סוגרים את הטאב וממשיכים.
+// (פרסום רגיל לוקח 1-3 דקות. השרת מחזיר פוסט "תקוע" לתור רק אחרי 10 דקות.)
+const PUBLISH_TIMEOUT_MS = globalThis.__PUBLISH_TIMEOUT_MS || 8 * 60 * 1000; // (הבדיקות מקצרות)
+let activeRun = null; // { postId, tabId, keepAlive } של הפרסום שרץ עכשיו
+
+async function publishWithWatchdog(post, token, user) {
+  let timer;
+  const timedOut = new Promise((resolve) => { timer = setTimeout(() => resolve("timeout"), PUBLISH_TIMEOUT_MS); });
+  const result = await Promise.race([publishPost(post, token, user).then(() => "done", () => "done"), timedOut]);
+  clearTimeout(timer);
+  if (result !== "timeout") return;
+  const run = activeRun?.postId === post.id ? activeRun : null;
+  activeRun = null;
+  if (run) {
+    clearInterval(run.keepAlive);
+    try { chrome.debugger.detach({ tabId: run.tabId }, () => void chrome.runtime.lastError); } catch {}
+    try { chrome.tabs.remove(run.tabId, () => void chrome.runtime.lastError); } catch {}
+  }
+  // אם הפוסט כבר דווח כפורסם (התקיעה הייתה בניקוי שאחרי) - לא דורסים.
+  // "failed" ולא חזרה לתור: לא ידוע אם הקליק על "פרסם" כבר קרה, ופוסט כפול גרוע יותר.
+  if (!(await recentlyDone(post.id))) {
+    await updatePostStatus(post.id, "failed", "נתקע יותר מ-8 דקות - הטאב נסגר והתוסף המשיך. לא בטוח אם הפוסט יצא - כדאי לבדוק בקבוצה", token);
+  }
+}
+
 async function publishPost(post, token, expectedUser) {
   const already = await recentlyDone(post.id);
   if (already) {
@@ -266,6 +293,7 @@ async function publishPost(post, token, expectedUser) {
   try {
     const tab = await new Promise((resolve) => chrome.tabs.create({ url, active: true }, resolve));
     tabId = tab.id;
+    activeRun = { postId: post.id, tabId, keepAlive };
     await sleep(7000);
 
     await new Promise((resolve) => chrome.debugger.attach({ tabId }, "1.3", resolve));
@@ -619,6 +647,7 @@ async function publishPost(post, token, expectedUser) {
     await updatePostStatus(post.id, "failed", err.message, token);
   } finally {
     clearInterval(keepAlive);
+    if (activeRun?.postId === post.id) activeRun = null;
     if (tabId) {
       // נווט ל-about:blank - dialogListener עדיין פעיל בשלב הזה, אז כל
       // beforeunload שנפתח כתוצאה מהניווט נדחה אוטומטית מיד, לא אחרי שהוא כבר תקוע

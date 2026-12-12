@@ -40,8 +40,11 @@ export default function SyncPage() {
 
   useEffect(() => {
     if (!jobId) return;
+    // כל 5 שניות ורק כשהדף מוצג (היה כל 2 שניות גם ברקע: סנכרון של 20 דקות = 600 פניות ל-Vercel)
     pollRef.current = setInterval(async () => {
+      if (document.hidden) return;
       const res = await fetch(`/api/extension/sync/${jobId}`);
+      if (!res.ok) return;
       const { job } = await res.json();
       setJobStatus(job.status);
       setJobType(job.type || "sync");
@@ -57,7 +60,7 @@ export default function SyncPage() {
         clearInterval(pollRef.current!);
         setHealthRefresh((n) => n + 1);
       }
-    }, 2000);
+    }, 5000);
     return () => clearInterval(pollRef.current!);
   }, [jobId]);
 
