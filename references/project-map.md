@@ -262,10 +262,11 @@ const { businessId } = await req.json();              // לא נשלח profileId
 
 ### 🟢 קבצים שנבדקו ואומתו כלא-מזיקים (dev scripts חד-פעמיים)
 
-`scripts/*.js` (14 קבצים: `check-*.js`, `fix-*.js`, `link-*.js` וכו') - סקריפטי
-תחזוקה/דיבאג חד-פעמיים שהופעלו ידנית בעבר, לא מוזמנים משום מקום בקוד החי,
-לא מזיקים. `.wwebjs_auth/` (תיקיית session ישנה של וואטסאפ) - כבר ב-gitignore,
-לא בקוד, אפשר למחוק פיזית מהדיסק בלי סיכון.
+2026-12: נמחקו `prisma/dev.db`, `prisma/migrations` (sqlite - היסטוריה שבורה, הסכימה
+מסונכרנת ב-`prisma db push`) ו-13 סקריפטים חד-פעמיים (`check-*`, `fix-*`, `link-*`,
+`update-users`, `assign-old-campaigns`, `clean-groups` - האחרון מחק את *כל* הקבוצות
+והתבניות אם הורץ בטעות). נשארו: `create-admin.js`, `create-icon.js`, `test-db.sh`.
+`lib/email.ts` נשאר בכוונה (זרימת אישור במייל, כבויה). `.wwebjs_auth/` - ב-gitignore.
 
 ### מה נבדק ואומת כ-**פעיל ונחוץ** (לא שריד)
 
@@ -946,7 +947,7 @@ Google (יכול לקחת עד כמה שבועות בגלל הרשאות `debugg
 
 ### פתוח (לא תוקן - דורש החלטה/נתונים)
 - טוקן התוסף עובר ב-query string (`?token=`) - נרשם בלוגים של Vercel. מעבר ל-header = שינוי בשרת ובתוסף יחד.
-- `prisma/dev.db` (SQLite ישן) ו-`prisma/migrations` (sqlite) בריפו - לא בשימוש; dev.db עלול להכיל נתונים ישנים.
+- ~~`prisma/dev.db` ו-`prisma/migrations` (sqlite)~~ - נמחקו (2026-12).
 - `CampaignProfile`, `edgeProfile`, `lastReset`-שימוש-חלקי, `sendApprovalEmail` - קוד/שדות מתים (מתועד למעלה).
 - אדמין שיוצר קמפיין בלי לבחור פרופיל בסרגל יכול לבחור תבניות של פרופיל אחר - הקמפיין יוצא מהפייסבוק שלו.
 - בדיקת התקינות לא בודקת הקלדה/העלאת תמונה בפועל (בכוונה - טיוטה שנשמרת בפייסבוק הייתה נדבקת לפוסט הבא).
