@@ -481,6 +481,7 @@ async function publishPost(post, token, expectedUser) {
       if (res?.found) {
         await updatePostNote(post.id, `כפתור נמצא: x=${res.x} y=${res.y} w=${res.w} disabled=${res.disabled} בחלון=${res.inDialog ? "כן" : "לא"}`, token);
         pendingBefore = await readPendingState(tabId);
+        try { pendingBefore.zoneHit = (await chrome.scripting.executeScript({ target: { tabId }, func: pagePendingZoneHint }))?.[0]?.result || null; } catch {}
         await sleep(300);
         if (res.x > 0 && res.y > 0) {
           await new Promise((resolve) => chrome.debugger.sendCommand({ tabId }, "Input.dispatchMouseEvent", { type: "mousePressed", x: res.x, y: res.y, button: "left", clickCount: 1, buttons: 1 }, resolve));
@@ -560,26 +561,14 @@ async function publishPost(post, token, expectedUser) {
     if (success) {
       for (let i = 0; i < 4 && !pendingAdmin; i++) {
         await sleep(i === 0 ? 1000 : 1500);
-        const pa = await chrome.scripting.executeScript({
-          target: { tabId },
-          func: () => {
-            const HINTS = [
-              "ממתין לאישור", "ממתינים לאישור", "ממתין לבדיקה", "ממתין לאישור מנהל",
-              "לאחר שמנהל", "אחרי שמנהל", "ברגע שמנהל", "יאשר את הפוסט", "יאשרו את הפוסט",
-              "pending approval", "awaiting approval", "pending admin", "is pending",
-              "once an admin", "after an admin", "when an admin", "admin approves", "admins approve",
-              "submitted for approval", "submitted for review",
-            ];
-            const zones = Array.from(document.querySelectorAll('[role="alert"], [role="dialog"], [role="status"], [aria-live], [aria-modal="true"]'));
-            const text = zones.map((z) => z.textContent || "").join(" | ").toLowerCase();
-            const hit = HINTS.find((h) => text.includes(h.toLowerCase()));
-            return hit || null;
-          },
-        });
+        const pa = await chrome.scripting.executeScript({ target: { tabId }, func: pagePendingZoneHint });
+        // 2026-12: רק סימן *חדש* נחשב - הודעת "הפוסט שלך ממתין" של פוסט קודם שכבר
+        // הייתה בדף לפני הקליק הפכה כל פרסום רגיל בקבוצה הזו ל-pending_admin
         let hit = pa?.[0]?.result;
+        if (hit && hit === pendingBefore?.zoneHit) hit = null;
         if (!hit) {
           const after = await readPendingState(tabId);
-          if (after.postHit) hit = after.postHit;
+          if (after.postHit && !pendingBefore?.postHit) hit = after.postHit;
           else if (after.count != null && after.count > (pendingBefore?.count ?? 0)) hit = `מונה ממתינים ${pendingBefore?.count ?? 0}→${after.count}`;
         }
         if (hit) { pendingAdmin = true; imageDiagnostics = `ממתין לאישור מנהל (זוהה: "${hit}") | ${imageDiagnostics || ""}`; }
@@ -1051,6 +1040,21 @@ function walkForGroups(obj, map, depth) {
 // השוואת טקסט עמידה לעיצוב של פייסבוק: בלי רווחים, ירידות שורה ותווי כיווניות
 function normalizeForMatch(text) {
   return String(text || "").replace(/[\s\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, "");
+}
+
+// הודעת "ממתין לאישור מנהל" באזורי הודעות בלבד (alert/dialog/status) - לא בכל הדף,
+// כדי שטקסט של פוסט אחר בקבוצה לא יזוהה בטעות
+function pagePendingZoneHint() {
+  const HINTS = [
+    "ממתין לאישור", "ממתינים לאישור", "ממתין לבדיקה", "ממתין לאישור מנהל",
+    "לאחר שמנהל", "אחרי שמנהל", "ברגע שמנהל", "יאשר את הפוסט", "יאשרו את הפוסט",
+    "pending approval", "awaiting approval", "pending admin", "is pending",
+    "once an admin", "after an admin", "when an admin", "admin approves", "admins approve",
+    "submitted for approval", "submitted for review",
+  ];
+  const zones = Array.from(document.querySelectorAll('[role="alert"], [role="dialog"], [role="status"], [aria-live], [aria-modal="true"]'));
+  const text = zones.map((z) => z.textContent || "").join(" | ").toLowerCase();
+  return HINTS.find((h) => text.includes(h.toLowerCase())) || null;
 }
 
 // כפתור "פרסום" של חלון יצירת הפוסט. מחפשים קודם בתוך החלון (זה שיש בו תיבת כתיבה) -
