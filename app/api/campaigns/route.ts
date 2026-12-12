@@ -36,6 +36,21 @@ export async function POST(req: NextRequest) {
   // אחרת אפשר לגרום לפוסט לצאת מחשבון פייסבוק של משתמש אחר
   const userId = (isAdmin && body.ownerUserId) || sessionUserId;
 
+  // משתמש רגיל מפרסם רק לתבניות/קבוצות שלו - אחרת אפשר היה לשלוח templateIds של
+  // פרופיל אחר והתוסף היה מנסה לפרסם לקבוצות שלו. (אדמין בוחר במודע - לא מסונן.)
+  let templateIds: string[] = Array.isArray(body.templateIds) ? body.templateIds : [];
+  let groupIds: string[] = Array.isArray(body.groupIds) ? body.groupIds : [];
+  if (!isAdmin) {
+    const own = await prisma.groupTemplate.findMany({ where: { userId: sessionUserId }, select: { id: true } });
+    const ownIds = new Set(own.map((t) => t.id));
+    templateIds = templateIds.filter((id) => ownIds.has(id));
+    if (groupIds.length > 0) {
+      const ownGroups = await prisma.group.findMany({ where: { fbGroupId: { in: groupIds }, templateId: { in: Array.from(ownIds) } }, select: { fbGroupId: true } });
+      const ok = new Set(ownGroups.map((g) => g.fbGroupId));
+      groupIds = groupIds.filter((id) => ok.has(id));
+    }
+  }
+
   let business = await prisma.business.findFirst({
     where: { id: body.businessId },
   });
@@ -55,8 +70,8 @@ export async function POST(req: NextRequest) {
       emailLink: body.emailLink || null,
       imageUrls: body.imageUrls || [],
       businessId: business.id,
-      templateIds: JSON.stringify(body.templateIds || []),
-      groupIds: JSON.stringify(body.groupIds || []),
+      templateIds: JSON.stringify(templateIds),
+      groupIds: JSON.stringify(groupIds),
       backgroundIndex: body.backgroundIndex ?? null,
       scheduledAt: body.scheduledAt ? new Date(body.scheduledAt) : null,
       recurring: !!body.recurring,

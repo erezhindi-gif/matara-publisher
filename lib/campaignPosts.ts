@@ -18,9 +18,17 @@ export async function createPostsForCampaign(campaignId: string) {
     ? await prisma.group.findMany({ where: { templateId: { in: templateIds } } })
     : [];
 
-  const directGroups = groupIds.length > 0
-    ? await prisma.group.findMany({ where: { fbGroupId: { in: groupIds } } })
+  // קבוצות ישירות: קודם מהתבניות של בעל הקמפיין (שם הקבוצה כפי שהוא סנכרן אותה),
+  // ורק מה שלא נמצא שם - מכל תבנית אחרת (אדמין שבחר קבוצה מתבנית של מישהו אחר)
+  const ownDirect = groupIds.length > 0 && campaign.userId
+    ? await prisma.group.findMany({ where: { fbGroupId: { in: groupIds }, template: { userId: campaign.userId } } })
     : [];
+  const ownIds = new Set(ownDirect.map((g) => g.fbGroupId));
+  const missing = groupIds.filter((id) => !ownIds.has(id));
+  const directGroups = [
+    ...ownDirect,
+    ...(missing.length > 0 ? await prisma.group.findMany({ where: { fbGroupId: { in: missing } } }) : []),
+  ];
 
   const allGroups = [...groupsFromTemplates, ...directGroups];
   const seen = new Set<string>();
