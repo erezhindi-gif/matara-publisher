@@ -15,10 +15,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   // בעלות: פוסט מתעדכן רק ע"י התוסף של בעל הקמפיין. בלי זה, טוקן של פרופיל
   // אחד יכול היה לסמן "פורסם" פוסט של פרופיל אחר (ולהעלות לעצמו את המכסה).
   // 404 ולא 403 - לא מאשרים שהפוסט קיים.
-  const owned = await prisma.post.findFirst({ where: { id, campaign: { userId: user.id } }, select: { id: true } });
+  const owned = await prisma.post.findFirst({ where: { id, campaign: { userId: user.id } }, select: { id: true, fbGroupId: true, campaign: { select: { businessId: true } } } });
   if (!owned) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  const { status, error, note } = await req.json();
+  const { status, error, note, memberCount } = await req.json();
 
   // note בלבד - שמור ב-error field לצורך דיאגנוסטיקה, ללא שינוי סטטוס
   if (note && !status) {
@@ -38,6 +38,18 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   // עדכן מכסה יומית רק על פרסום שהצליח בפועל - לא על failed/group_suspended/וכו'
   // pending_admin = נשלח לקבוצה (ממתין לאישור מנהל) - נספר במכסה כמו פרסום
   if (status === "published" || status === "pending_admin") await incrementPostsToday(user.id);
+
+  // מספר חברים שהתוסף קרא בעמוד הקבוצה. נשמר רק בקבוצות של בעל הקמפיין (או בתבניות
+  // ישנות בלי בעלים באותו עסק, שהוא ממילא משתמש בהן) - לעולם לא בתבנית של פרופיל אחר.
+  if (Number.isInteger(memberCount) && memberCount > 0 && memberCount <= 100_000_000) {
+    await prisma.group.updateMany({
+      where: {
+        fbGroupId: owned.fbGroupId,
+        template: { businessId: owned.campaign.businessId, OR: [{ userId: user.id }, { userId: null }] },
+      },
+      data: { memberCount },
+    });
+  }
 
   return NextResponse.json({ ok: true, post });
 }

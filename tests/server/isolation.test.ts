@@ -57,6 +57,32 @@ describe("תוסף: כל פרופיל מקבל רק את העבודות שלו",
     expect((await prisma.profile.findUnique({ where: { id: A.profile.id } }))!.postsToday).toBe(1);
   });
 
+  it("מספר חברים נשמר רק בקבוצה של בעל הפוסט - לא אצל פרופיל אחר עם אותה קבוצה", async () => {
+    // אותה קבוצת פייסבוק נמצאת גם אצל B, וגם אצל C שבאותו עסק כמו A
+    const C = await makeProfile("c", { businessId: A.user.businessId! });
+    const bCopy = await prisma.group.create({ data: { fbGroupId: A.group.fbGroupId, name: "copy", templateId: B.template.id } });
+    const cCopy = await prisma.group.create({ data: { fbGroupId: A.group.fbGroupId, name: "copy", templateId: C.template.id } });
+
+    const res = await jobById.POST(req(A.ext(`/api/extension/jobs/${A.post.id}`), { method: "POST", body: { status: "published", memberCount: 55300 } }), params(A.post.id));
+    expect(res.status).toBe(200);
+    expect((await prisma.group.findUnique({ where: { id: A.group.id } }))!.memberCount).toBe(55300);
+    expect((await prisma.group.findUnique({ where: { id: bCopy.id } }))!.memberCount).toBeNull();
+    expect((await prisma.group.findUnique({ where: { id: cCopy.id } }))!.memberCount).toBeNull();
+  });
+
+  it("מספר חברים לא תקין לא נשמר", async () => {
+    for (const bad of [0, -5, 1.5, "55300", 500_000_000]) {
+      await jobById.POST(req(A.ext(`/api/extension/jobs/${A.post.id}`), { method: "POST", body: { status: "failed", memberCount: bad } }), params(A.post.id));
+    }
+    expect((await prisma.group.findUnique({ where: { id: A.group.id } }))!.memberCount).toBeNull();
+  });
+
+  it("טוקן של B לא יכול לשנות מספר חברים דרך פוסט של A", async () => {
+    const res = await jobById.POST(req(B.ext(`/api/extension/jobs/${A.post.id}`), { method: "POST", body: { status: "failed", memberCount: 7 } }), params(A.post.id));
+    expect(res.status).toBe(404);
+    expect((await prisma.group.findUnique({ where: { id: A.group.id } }))!.memberCount).toBeNull();
+  });
+
   it("טוקן של A לא יכול לכתוב קבוצות לתוך משימת סנכרון של B", async () => {
     const jobB = await prisma.syncJob.create({ data: { userId: B.user.id, businessId: B.profile.businessId, status: "running" } });
     const res = await syncById.POST(

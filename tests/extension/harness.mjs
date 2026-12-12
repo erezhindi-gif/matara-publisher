@@ -176,7 +176,7 @@ export async function createHarness({ timeScale = 0.15, apiResponses = {}, failA
   const code = fs.readFileSync(path.join(ROOT, "extension/background.js"), "utf8");
   vm.runInContext(code, ctx, { filename: "background.js" });
   // פונקציות שאינן גלובליות (let/const) - חושפים לבדיקות
-  vm.runInContext("globalThis.__ext = { publishPost, syncGroups, healthCheck: typeof healthCheck === 'function' ? healthCheck : null, updatePostStatus, autoLogin, tick, publishWithWatchdog }", ctx);
+  vm.runInContext("globalThis.__ext = { publishPost, syncGroups, healthCheck: typeof healthCheck === 'function' ? healthCheck : null, updatePostStatus, autoLogin, tick, publishWithWatchdog, parseMemberCount }", ctx);
   store.deviceId = "device_test";
 
   return {

@@ -34,6 +34,12 @@
   }
   if (parts.length === 0) return; // דף הבית - רק הסרגל העליון
 
+  // כותרת הקבוצה עם מספר חברים, כולל תווי כיווניות בלתי-נראים כמו בפייסבוק האמיתי.
+  // flag "nomembers" - כותרת בלי מספר (לבדוק שלא נשלח מספר מומצא)
+  if (!flags.has("nomembers")) {
+    main.insertAdjacentHTML("beforeend", `<div>קבוצה ציבורית · \u200f55.3K\u200f\u200f חברים בקבוצה</div>`);
+  }
+
   if (flags.has("suspended")) {
     main.insertAdjacentHTML("beforeend", `<div>הקבוצה מושהית</div><div>מנהל השהה את הקבוצה הזו</div>`);
   }

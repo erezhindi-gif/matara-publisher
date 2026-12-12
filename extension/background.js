@@ -308,6 +308,13 @@ async function publishPost(post, token, expectedUser) {
       target: { tabId },
       func: () => document.body?.innerText?.includes("הקבוצה מושהית") || document.body?.innerText?.includes("Group paused"),
     });
+    // מספר חברים בקבוצה - כבר נמצאים בעמוד הקבוצה, אז זה בחינם (בלי ביקור נוסף
+    // בפייסבוק). נשלח לשרת יחד עם הסטטוס ומוצג ליד שם הקבוצה. לא מצליח => null, לא חוסם.
+    try {
+      const mc = await chrome.scripting.executeScript({ target: { tabId }, func: pageMemberCount });
+      runMemberCount = { postId: post.id, count: parseMemberCount(mc?.[0]?.result) };
+    } catch { runMemberCount = null; }
+
     if (suspendedCheck?.[0]?.result) {
       await updatePostStatus(post.id, "group_suspended", "🛑 הקבוצה מושהית ע\"י מנהל - לא ניתן לפרסם", token);
       return;
@@ -930,6 +937,28 @@ function extractMemberCountText() {
   return m ? m[1].replace(/\s/g, "") : null;
 }
 
+// מספר חברים לתצוגה (לא למיזוג כפילויות - שם משווים מחרוזות, ראה extractMemberCountText).
+// מחזיר את הטקסט הגולמי ("55.3K", "1,234", "12 אלף"); הפענוח למספר ב-parseMemberCount.
+function pageMemberCount() {
+  const text = (document.body.innerText || "").replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "");
+  const m = text.match(/([\d.,]+\s*(?:[KMkm]|אלף|מיליון)?)\s*(?:חברים בקבוצה|members)/);
+  return m ? m[1] : null;
+}
+
+// "55.3K" -> 55300, "1,234" -> 1234, "12 אלף" -> 12000, "1.2M"/"1.2 מיליון" -> 1200000.
+// כל דבר לא סביר (0, מעל 100 מיליון, טקסט לא מזוהה) => null, כדי לא לשמור מספר שגוי.
+function parseMemberCount(raw) {
+  if (!raw) return null;
+  const t = String(raw).replace(/\s/g, "");
+  const m = t.match(/^([\d.,]+)(K|k|M|m|אלף|מיליון)?$/);
+  if (!m) return null;
+  const mult = { K: 1e3, k: 1e3, "אלף": 1e3, M: 1e6, m: 1e6, "מיליון": 1e6 }[m[2]] || 1;
+  // עם מכפיל: נקודה/פסיק הם עשרוניים ("55.3K", "55,3K"). בלי: פסיק/נקודה הם מפרידי אלפים.
+  const n = mult > 1 ? parseFloat(m[1].replace(",", ".")) * mult : parseInt(m[1].replace(/[.,]/g, ""), 10);
+  if (!Number.isFinite(n) || n < 1 || n > 1e8) return null;
+  return Math.round(n);
+}
+
 // 2026-07-09 (ריצה שנייה, אחרי תיקון ה-regex): עדיין 0/20 מיזוגים אצל ארז,
 // זהה שתי פעמים ברציפות - כישלון דטרמיניסטי, לא רנדומלי. אימות ידני (בדפדפן
 // רגיל, טאב גלוי) הראה שהחילוץ עצמו תקין - ההבדל הוא ש-mergeDuplicateGroups
@@ -1272,6 +1301,8 @@ async function updatePostNote(postId, note, token) {
 // 2026-12: דיווח סטטוס עם ניסיונות חוזרים, ולעולם לא זורק. קודם: נפילת רשת רגעית בדיווח
 // "published" זרקה שגיאה -> ה-catch סימן את הפוסט "failed" (למרות שפורסם), או שהפוסט
 // נשאר "running" -> השרת החזיר אותו לתור אחרי 10 דקות -> פוסט כפול בקבוצה.
+// מספר החברים שנקרא בעמוד הקבוצה בריצה הנוכחית - נשלח עם הסטטוס של אותו פוסט בלבד
+let runMemberCount = null;
 async function updatePostStatus(postId, status, error, token) {
   if (status === "published" || status === "pending_admin") await rememberDone(postId, status, error);
   const { deviceId } = await chrome.storage.local.get("deviceId");
@@ -1282,7 +1313,7 @@ async function updatePostStatus(postId, status, error, token) {
       const res = await apiFetch(`${API_BASE}/api/extension/jobs/${postId}?token=${token}&deviceId=${deviceId || ""}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status, error }),
+        body: JSON.stringify({ status, error, ...(runMemberCount?.postId === postId && runMemberCount.count ? { memberCount: runMemberCount.count } : {}) }),
       });
       if (res.ok || (res.status >= 400 && res.status < 500)) return res.ok; // 4xx: אין טעם לנסות שוב
     } catch {}
