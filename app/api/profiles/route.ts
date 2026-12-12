@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/session";
 import bcrypt from "bcryptjs";
+import { lastSeenByUser } from "@/lib/extensionPulse";
 
 export async function GET() {
   const auth = await requireUser();
@@ -13,7 +14,9 @@ export async function GET() {
     include: { business: true },
     orderBy: { name: "asc" },
   });
-  return NextResponse.json(profiles);
+  // מתי התוסף של כל פרופיל פנה לשרת לאחרונה - כדי לראות מיד מחשב כבוי / תוסף תקוע
+  const seen = await lastSeenByUser(profiles.map(p => p.userId).filter((x): x is string => !!x));
+  return NextResponse.json(profiles.map(p => ({ ...p, extensionLastSeenAt: p.userId ? seen[p.userId] || null : null })));
 }
 
 // הקמת פרופיל חדש - אין הגבלה על מספר הפרופילים. כל פרופיל = משתמש נפרד (כניסה משלו,

@@ -1,12 +1,12 @@
 import { prisma } from "@/lib/prisma";
-import { validateApiToken } from "@/lib/apiToken";
+import { validateApiToken, extToken, extDeviceId } from "@/lib/apiToken";
 import { incrementPostsToday } from "@/lib/profileLimit";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const token = req.nextUrl.searchParams.get("token");
-  const deviceId = req.nextUrl.searchParams.get("deviceId");
+  const token = extToken(req);
+  const deviceId = extDeviceId(req);
 
   const auth = await validateApiToken(token, deviceId);
   if ("error" in auth) return auth.error;

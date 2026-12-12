@@ -151,7 +151,7 @@ export async function createHarness({ timeScale = 0.15, apiResponses = {}, failA
     if (u.startsWith("https://matara-publisher.vercel.app")) {
       const body = init.body ? JSON.parse(init.body) : undefined;
       const parsed = new URL(u);
-      const call = { method: init.method || "GET", path: parsed.pathname, query: Object.fromEntries(parsed.searchParams), body };
+      const call = { method: init.method || "GET", path: parsed.pathname, query: Object.fromEntries(parsed.searchParams), headers: { ...(init.headers || {}) }, body };
       // failApi(call) => true: מדמה נפילת רשת לקריאה הזו (לא נרשמת כקריאה שהגיעה לשרת)
       if (harness.failApi && harness.failApi(call)) throw new TypeError("Failed to fetch");
       calls.push(call);
@@ -174,7 +174,7 @@ export async function createHarness({ timeScale = 0.15, apiResponses = {}, failA
   const code = fs.readFileSync(path.join(ROOT, "extension/background.js"), "utf8");
   vm.runInContext(code, ctx, { filename: "background.js" });
   // פונקציות שאינן גלובליות (let/const) - חושפים לבדיקות
-  vm.runInContext("globalThis.__ext = { publishPost, syncGroups, healthCheck: typeof healthCheck === 'function' ? healthCheck : null, updatePostStatus, autoLogin }", ctx);
+  vm.runInContext("globalThis.__ext = { publishPost, syncGroups, healthCheck: typeof healthCheck === 'function' ? healthCheck : null, updatePostStatus, autoLogin, tick }", ctx);
   store.deviceId = "device_test";
 
   return {

@@ -4,7 +4,25 @@ const API_BASE = "https://matara-publisher.vercel.app";
 // סנכרון קבוצות נבדק פעם ב-5 דקות. המרווח בין פוסטים ממילא 3-6 דקות, אז אין האטה בפרסום.
 const POLL_INTERVAL_MINUTES = 1;
 const IDLE_EVERY_N_TICKS = 3;   // במצב שקט: בדיקה כל 3 דקות
-const SYNC_EVERY_N_TICKS = 5;   // סנכרון: כל 5 דקות
+const SYNC_EVERY_N_TICKS = 5;   // סנכרון (מול שרת ישן שלא מחזיר syncPending): כל 5 דקות
+const DEEP_IDLE_AFTER_TICKS = 20; // אחרי ~שעה בלי פוסטים: בדיקה כל 5 דקות
+const DEEP_IDLE_EVERY_MIN = 5;
+const SYNC_FALLBACK_MIN = 60;   // גם כשהשרת אומר שאין משימה - בדיקת גיבוי פעם בשעה
+const MAX_SERVER_WAIT_SEC = 15 * 60;
+
+// כל פנייה לשרת שלנו: הטוקן והמכשיר עוברים בכותרות ולא בכתובת (כתובת נשמרת ביומני השרת).
+// מקבלת כתובת בצורה הישנה (?token=..&deviceId=..) ומעבירה אותם לכותרות.
+function apiFetch(url, init = {}) {
+  const u = new URL(url);
+  const token = u.searchParams.get("token");
+  const dev = u.searchParams.get("deviceId");
+  u.searchParams.delete("token");
+  u.searchParams.delete("deviceId");
+  const headers = { ...(init.headers || {}) };
+  if (token) headers["x-api-token"] = token;
+  if (dev !== null) headers["x-device-id"] = dev;
+  return fetch(u.toString(), { ...init, headers });
+}
 
 
 // צור deviceId יחודי לכל התקנה
@@ -130,7 +148,7 @@ async function tick() {
   try {
     // המונים נשמרים ב-storage: ה-service worker נסגר בין alarm ל-alarm ומשתנים בזיכרון מתאפסים
     const now = Date.now();
-    const st = await chrome.storage.local.get(["idleTicks", "lastJobsAt", "lastSyncAt"]);
+    const st = await chrome.storage.local.get(["idleTicks", "lastJobsAt", "lastSyncAt", "nextJobsAt", "syncPending"]);
     let idleTicks = st.idleTicks || 0;
     // טוקן מתחדש ממילא כשנכנסים לאתר (onUpdated) - כאן רק אם חסר
     let { apiToken, deviceId } = await chrome.storage.local.get(["apiToken", "deviceId"]);
@@ -142,15 +160,23 @@ async function tick() {
 
     let hadPosts = idleTicks < 2; // במצב שקט (בלי פוסטים לאחרונה) מותר להריץ בדיקת תקינות
     try {
-      // בדוק פוסטים - במצב שקט רק כל IDLE_EVERY_N_TICKS דקות
-      const checkJobs = idleTicks < 2 || now - (st.lastJobsAt || 0) >= IDLE_EVERY_N_TICKS * 60000 - 10000;
-      const jobsRes = checkJobs ? await fetch(`${API_BASE}/api/extension/jobs?token=${apiToken}&deviceId=${deviceId || ""}`) : null;
+      // 2026-12 חיסכון בפניות ל-Vercel: כל פנייה = הפעלה של השרת (מכסה חינמית).
+      // פעיל: כל דקה. שקט: כל 3 דקות. שקט יותר משעה: כל 5 דקות.
+      // והשרת אומר מתי הפוסט הבא מותר (nextCheckSec) - לא שואלים לפני כן.
+      const everyMin = idleTicks < 2 ? 1 : idleTicks >= DEEP_IDLE_AFTER_TICKS ? DEEP_IDLE_EVERY_MIN : IDLE_EVERY_N_TICKS;
+      const checkJobs = now - (st.lastJobsAt || 0) >= everyMin * 60000 - 10000 && now >= (st.nextJobsAt || 0) - 10000;
+      const jobsRes = checkJobs ? await apiFetch(`${API_BASE}/api/extension/jobs?token=${apiToken}&deviceId=${deviceId || ""}`) : null;
       if (jobsRes && jobsRes.status === 401) { await chrome.storage.local.remove(["apiToken", "userName", "userEmail"]); }
+      let syncPending = st.syncPending; // undefined = שרת ישן שלא מדווח
       if (jobsRes && jobsRes.ok) {
-        const { posts, user, profile } = await jobsRes.json();
-        hadPosts = !!(posts && posts.length > 0);
-        idleTicks = posts && posts.length > 0 ? 0 : idleTicks + 1;
-        await chrome.storage.local.set({ idleTicks, lastJobsAt: now });
+        const data = await jobsRes.json();
+        const { posts, user, profile } = data;
+        const wait = typeof data.nextCheckSec === "number" ? Math.min(MAX_SERVER_WAIT_SEC, Math.max(0, data.nextCheckSec)) : null;
+        hadPosts = !!(posts && posts.length > 0) || wait !== null; // בדיקת תקינות רק כשבאמת אין פוסטים בתור
+        // יש פוסטים, או שהשרת אמר "הפוסט הבא בעוד X" => לא שקט (הפרסום ממשיך בקצב השרת)
+        idleTicks = hadPosts ? 0 : idleTicks + 1;
+        syncPending = typeof data.syncPending === "boolean" ? data.syncPending : undefined;
+        await chrome.storage.local.set({ idleTicks, lastJobsAt: now, nextJobsAt: wait !== null ? now + wait * 1000 : 0, syncPending: syncPending ?? null });
         if (profile && profile.remaining <= 0) {
           console.log(`[רמזור] מכסה יומית מוצתה (${profile.postsToday}/${profile.dailyLimit}) - לא מקבלים עבודות חדשות`);
         }
@@ -165,15 +191,19 @@ async function tick() {
         }
       }
 
-      // בדוק סנכרון - כל SYNC_EVERY_N_TICKS דקות
-      if (now - (st.lastSyncAt || 0) < SYNC_EVERY_N_TICKS * 60000 - 10000) return;
-      await chrome.storage.local.set({ lastSyncAt: now });
-      const syncRes = await fetch(`${API_BASE}/api/extension/sync?token=${apiToken}&deviceId=${deviceId || ""}&caps=health`);
-      if (syncRes.ok) {
-        const { job, user: syncUser } = await syncRes.json();
-        if (job && job.type === "dedup") await mergeDuplicateGroups(job, apiToken, deviceId, syncUser);
-        else if (job && job.type === "healthcheck") { await chrome.storage.local.set({ lastHealthAt: Date.now() }); await runHealthCheck(apiToken, deviceId, job); }
-        else if (job) await syncGroups(job, apiToken, deviceId, syncUser);
+      // סנכרון/בדיקה מהדשבורד: השרת מדווח ב-/jobs אם מחכה משימה (syncPending), אז פונים
+      // ל-/sync רק כשיש משימה (+ גיבוי פעם בשעה). מול שרת ישן: כל 5 דקות כמו קודם.
+      const syncEveryMin = syncPending === undefined || syncPending === null ? SYNC_EVERY_N_TICKS : SYNC_FALLBACK_MIN;
+      const syncDue = syncPending === true || now - (st.lastSyncAt || 0) >= syncEveryMin * 60000 - 10000;
+      if (syncDue) {
+        await chrome.storage.local.set({ lastSyncAt: now, syncPending: false });
+        const syncRes = await apiFetch(`${API_BASE}/api/extension/sync?token=${apiToken}&deviceId=${deviceId || ""}&caps=health`);
+        if (syncRes.ok) {
+          const { job, user: syncUser } = await syncRes.json();
+          if (job && job.type === "dedup") await mergeDuplicateGroups(job, apiToken, deviceId, syncUser);
+          else if (job && job.type === "healthcheck") { await chrome.storage.local.set({ lastHealthAt: Date.now() }); await runHealthCheck(apiToken, deviceId, job); }
+          else if (job) await syncGroups(job, apiToken, deviceId, syncUser);
+        }
       }
 
       // בדיקת תקינות יומית - רק כשאין פוסטים בתור (לא מעכבת פרסום)
@@ -725,7 +755,7 @@ async function syncGroups(job, token, deviceId, expectedUser) {
         noNewCount = 0;
         lastReportedSize = found.size;
         // דיווח התקדמות בלבד - נפילת רשת כאן לא מפילה סנכרון של 20 דקות
-        await fetch(`${API_BASE}/api/extension/sync/${job.id}?token=${token}&deviceId=${deviceId || ""}`, {
+        await apiFetch(`${API_BASE}/api/extension/sync/${job.id}?token=${token}&deviceId=${deviceId || ""}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ status: "running", groupsFound: found.size }),
@@ -750,7 +780,7 @@ async function syncGroups(job, token, deviceId, expectedUser) {
     // הרבה יותר גרועה וקשה לזיהוי). ראה project-map.md לניתוח מלא.
 
     const groups = Array.from(found.values());
-    await fetch(`${API_BASE}/api/extension/sync/${job.id}?token=${token}&deviceId=${deviceId || ""}`, {
+    await apiFetch(`${API_BASE}/api/extension/sync/${job.id}?token=${token}&deviceId=${deviceId || ""}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: "done", groups, groupsFound: groups.length }),
@@ -762,7 +792,7 @@ async function syncGroups(job, token, deviceId, expectedUser) {
       message: `נמצאו ${groups.length} קבוצות`,
     });
   } catch (err) {
-    await fetch(`${API_BASE}/api/extension/sync/${job.id}?token=${token}&deviceId=${deviceId || ""}`, {
+    await apiFetch(`${API_BASE}/api/extension/sync/${job.id}?token=${token}&deviceId=${deviceId || ""}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: "failed", error: err.message }),
@@ -843,10 +873,10 @@ const HEALTH_EVERY_MS = 24 * 60 * 60 * 1000;
 async function runHealthCheck(token, deviceId, job) {
   const q = `token=${token}&deviceId=${deviceId || ""}`;
   let info = {};
-  try { const r = await fetch(`${API_BASE}/api/extension/health?${q}`); if (r.ok) info = await r.json(); } catch {}
+  try { const r = await apiFetch(`${API_BASE}/api/extension/health?${q}`); if (r.ok) info = await r.json(); } catch {}
   const result = await healthCheck(info.groupId, info.user);
   const body = { ok: result.ok, summary: result.summary, steps: result.steps, groupId: result.groupId, version: result.version, jobId: job?.id || null };
-  await fetch(`${API_BASE}/api/extension/health?${q}`, {
+  await apiFetch(`${API_BASE}/api/extension/health?${q}`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   }).catch(() => {});
   if (!result.ok) {
@@ -899,7 +929,7 @@ async function mergeDuplicateGroups(job, token, deviceId, expectedUser) {
   let dialogListener = null;
   const keepAlive = setInterval(() => { chrome.storage.local.get("deviceId", () => {}); }, 20000);
   try {
-    const res = await fetch(`${API_BASE}/api/extension/groups/dedup-suspects?token=${token}&deviceId=${deviceId || ""}&businessId=${job.businessId}`);
+    const res = await apiFetch(`${API_BASE}/api/extension/groups/dedup-suspects?token=${token}&deviceId=${deviceId || ""}&businessId=${job.businessId}`);
     if (!res.ok) throw new Error("שגיאה בטעינת רשימת הכפילויות החשודות");
     const { suspects } = await res.json();
 
@@ -944,14 +974,14 @@ async function mergeDuplicateGroups(job, token, deviceId, expectedUser) {
       }
       if (verified) mergedCount++; else skippedCount++;
 
-      await fetch(`${API_BASE}/api/extension/groups/dedup-resolve?token=${token}&deviceId=${deviceId || ""}`, {
+      await apiFetch(`${API_BASE}/api/extension/groups/dedup-resolve?token=${token}&deviceId=${deviceId || ""}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ templateId: s.templateId, keepFbGroupId: s.numericFbGroupId, removeFbGroupId: s.slugFbGroupId, verified, reason }),
       }).catch(() => {});
 
       processed++;
-      await fetch(`${API_BASE}/api/extension/sync/${job.id}?token=${token}&deviceId=${deviceId || ""}`, {
+      await apiFetch(`${API_BASE}/api/extension/sync/${job.id}?token=${token}&deviceId=${deviceId || ""}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: "running", groupsFound: processed }),
@@ -962,7 +992,7 @@ async function mergeDuplicateGroups(job, token, deviceId, expectedUser) {
       if (processed % 50 === 0) await sleep(60000);
     }
 
-    await fetch(`${API_BASE}/api/extension/sync/${job.id}?token=${token}&deviceId=${deviceId || ""}`, {
+    await apiFetch(`${API_BASE}/api/extension/sync/${job.id}?token=${token}&deviceId=${deviceId || ""}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: "done", groupsFound: processed }),
@@ -974,7 +1004,7 @@ async function mergeDuplicateGroups(job, token, deviceId, expectedUser) {
       message: `${mergedCount} כפילויות אומתו ומוזגו, ${skippedCount} לא אומתו (נשארו ללא שינוי)`,
     });
   } catch (err) {
-    await fetch(`${API_BASE}/api/extension/sync/${job.id}?token=${token}&deviceId=${deviceId || ""}`, {
+    await apiFetch(`${API_BASE}/api/extension/sync/${job.id}?token=${token}&deviceId=${deviceId || ""}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: "failed", error: err.message }),
@@ -1203,7 +1233,7 @@ async function clearFocusedBox(tabId) {
 
 async function updatePostNote(postId, note, token) {
   const { deviceId } = await chrome.storage.local.get("deviceId");
-  await fetch(`${API_BASE}/api/extension/jobs/${postId}?token=${token}&deviceId=${deviceId || ""}`, {
+  await apiFetch(`${API_BASE}/api/extension/jobs/${postId}?token=${token}&deviceId=${deviceId || ""}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ note }),
@@ -1220,7 +1250,7 @@ async function updatePostStatus(postId, status, error, token) {
   for (const w of waits) {
     if (w) await sleep(w);
     try {
-      const res = await fetch(`${API_BASE}/api/extension/jobs/${postId}?token=${token}&deviceId=${deviceId || ""}`, {
+      const res = await apiFetch(`${API_BASE}/api/extension/jobs/${postId}?token=${token}&deviceId=${deviceId || ""}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status, error }),

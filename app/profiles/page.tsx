@@ -16,7 +16,18 @@ type Profile = {
   whatsappPhone: string | null;
   business: { name: string; type: string };
   userId: string | null;
+  extensionLastSeenAt?: string | null;
 };
+
+// מתי התוסף של הפרופיל פנה לשרת לאחרונה. התוסף פונה לפחות פעם ב-5 דקות כשהמחשב
+// דולק, אז יותר מ-15 דקות = מחשב כבוי, כרום סגור או תוסף תקוע.
+function extensionStatus(lastSeen?: string | null): { text: string; cls: string } {
+  if (!lastSeen) return { text: "התוסף עוד לא התחבר", cls: "text-gray-400" };
+  const min = Math.floor((Date.now() - new Date(lastSeen).getTime()) / 60000);
+  if (min <= 15) return { text: "🟢 התוסף מחובר", cls: "text-green-600" };
+  const ago = min < 60 ? `${min} דקות` : min < 48 * 60 ? `${Math.floor(min / 60)} שעות` : `${Math.floor(min / 1440)} ימים`;
+  return { text: `🔴 התוסף לא פנה כבר ${ago} - מחשב כבוי או כרום סגור?`, cls: "text-red-600" };
+}
 
 
 
@@ -293,6 +304,7 @@ export default function ProfilesPage() {
                   <div className="text-sm text-gray-600">@{p.fbUsername}</div>
                   <div className="text-xs text-gray-400 mt-0.5">{p.business.name}</div>
                   {p.whatsappPhone && <div className="text-xs text-green-600 mt-0.5">📱 {p.whatsappPhone}</div>}
+                  {p.userId && (() => { const st = extensionStatus(p.extensionLastSeenAt); return <div className={`text-xs mt-0.5 ${st.cls}`}>{st.text}</div>; })()}
                 </div>
                 <div className="flex gap-2">
                   <button onClick={() => startEdit(p)} className="text-xs bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-lg px-3 py-1.5 transition-colors">ערוך</button>

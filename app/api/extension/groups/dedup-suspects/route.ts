@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { validateApiToken } from "@/lib/apiToken";
+import { validateApiToken, extToken, extDeviceId } from "@/lib/apiToken";
 import { NextRequest, NextResponse } from "next/server";
 
 // זוגות חשודים: אותו שם קבוצה בדיוק, כאשר אחד מהם fbGroupId מספרי טהור
@@ -7,8 +7,8 @@ import { NextRequest, NextResponse } from "next/server";
 // זה הדפוס שאומת ידנית ב-2026-07-10 כנובע מ-walkForGroups() שקולט את אותה
 // קבוצה משני מבנים שונים בתגובת ה-GraphQL של פייסבוק.
 export async function GET(req: NextRequest) {
-  const token = req.nextUrl.searchParams.get("token");
-  const deviceId = req.nextUrl.searchParams.get("deviceId");
+  const token = extToken(req);
+  const deviceId = extDeviceId(req);
   const businessId = req.nextUrl.searchParams.get("businessId");
 
   const auth = await validateApiToken(token, deviceId);

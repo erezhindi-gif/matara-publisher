@@ -44,7 +44,7 @@ describe("פרסום רגיל", () => {
   it("טוקן של הפרופיל הנכון בכל קריאה לשרת", async () => {
     const r = await run("ok", {}, "token_efrat");
     expect(r.calls.length).toBeGreaterThan(0);
-    expect(r.calls.every((c) => c.query.token === "token_efrat")).toBe(true);
+    expect(r.calls.every((c) => c.headers["x-api-token"] === "token_efrat" && !c.query.token)).toBe(true);
   });
 
   it("הטאב נסגר אחרי כל פרסום (לא נשאר תקוע)", async () => {

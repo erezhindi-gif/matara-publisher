@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { validateApiToken } from "@/lib/apiToken";
+import { validateApiToken, extToken, extDeviceId } from "@/lib/apiToken";
 import { NextRequest, NextResponse } from "next/server";
 
 // בדיקת תקינות יומית של התוסף (ראה healthCheck ב-extension/background.js).
@@ -7,7 +7,7 @@ import { NextRequest, NextResponse } from "next/server";
 //      אחרת קבוצה כלשהי מהתבניות שלו. תמיד רק של בעל הטוקן.
 // POST: שמירת התוצאה כ-SyncJob מסוג "healthcheck" (בלי שינוי סכימה).
 export async function GET(req: NextRequest) {
-  const auth = await validateApiToken(req.nextUrl.searchParams.get("token"), req.nextUrl.searchParams.get("deviceId"));
+  const auth = await validateApiToken(extToken(req), extDeviceId(req));
   if ("error" in auth) return auth.error;
   const user = auth.user;
 
@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = await validateApiToken(req.nextUrl.searchParams.get("token"), req.nextUrl.searchParams.get("deviceId"));
+  const auth = await validateApiToken(extToken(req), extDeviceId(req));
   if ("error" in auth) return auth.error;
   const user = auth.user;
 

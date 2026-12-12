@@ -1,13 +1,13 @@
 import { prisma } from "@/lib/prisma";
-import { validateApiToken } from "@/lib/apiToken";
+import { validateApiToken, extToken, extDeviceId } from "@/lib/apiToken";
 import { NextRequest, NextResponse } from "next/server";
 
 // מפעיל את המיזוג רק אם התוסף אימת בפועל (מספר חברים זהה בשני עמודי הקבוצה) -
 // verified=false פירושו "לא הצלחתי לאמת" ואז לא נוגעים בנתונים בכלל (ברירת
 // המחדל הבטוחה, בדיוק כמו המצב היום). ראה project-map.md להסבר המלא.
 export async function POST(req: NextRequest) {
-  const token = req.nextUrl.searchParams.get("token");
-  const deviceId = req.nextUrl.searchParams.get("deviceId");
+  const token = extToken(req);
+  const deviceId = extDeviceId(req);
 
   const auth = await validateApiToken(token, deviceId);
   if ("error" in auth) return auth.error;

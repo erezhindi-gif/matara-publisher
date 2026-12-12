@@ -7,7 +7,7 @@ async function init() {
   if (apiToken && userName) {
     document.getElementById("dot").className = "dot dot-green";
     document.getElementById("statusText").textContent = "מחובר ופעיל";
-    document.getElementById("statusSub").textContent = "בודק פוסטים כל דקה";
+    document.getElementById("statusSub").textContent = "בודק פוסטים אוטומטית (כל 1-5 דקות)";
     document.getElementById("userBox").style.display = "block";
     document.getElementById("userName").textContent = userName;
     document.getElementById("userEmail").textContent = userEmail || "";

@@ -8,6 +8,16 @@ export function newTokenExpiry(): Date {
   return new Date(Date.now() + TOKEN_LIFETIME_DAYS * 24 * 60 * 60 * 1000);
 }
 
+// הטוקן והמכשיר נשלחים בכותרות (x-api-token / x-device-id) מגרסת תוסף 2.61.0 -
+// כתובת עם טוקן נשמרת ביומני השרת. תוסף ישן עדיין שולח בכתובת, אז שתי הדרכים נתמכות.
+type ReqLike = { headers: Headers; nextUrl: URL };
+export function extToken(req: ReqLike): string | null {
+  return req.headers.get("x-api-token") || req.nextUrl.searchParams.get("token");
+}
+export function extDeviceId(req: ReqLike): string | null {
+  return req.headers.get("x-device-id") || req.nextUrl.searchParams.get("deviceId");
+}
+
 type ValidateResult = { user: User } | { error: NextResponse };
 
 /**

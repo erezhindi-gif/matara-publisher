@@ -17,7 +17,7 @@ describe("syncGroups", () => {
     const ids = done.body.groups.map((g) => g.fbGroupId).sort();
     expect(ids).toEqual(["123456789", "987654321", "jobsmodiin"]);
     expect(done.body.groups.find((g) => g.fbGroupId === "987654321").name).toBe("קבוצת נהגים");
-    expect(jobCalls("job1").every((c) => c.query.token === "token_noa")).toBe(true);
+    expect(jobCalls("job1").every((c) => c.headers["x-api-token"] === "token_noa" && !c.query.token)).toBe(true);
     expect(h.openTabs()).toBe(0);
   });
 
