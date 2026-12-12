@@ -666,28 +666,8 @@ async function syncGroups(job, token, deviceId, expectedUser) {
     // אותה שיטת זיהוי (img[alt] + GENERIC_ALTS) כמו publishPost, אך על עמוד
     // facebook.com הראשי (אין דיאלוג כתיבה כאן) - סורקים את סרגל הניווט
     // העליון בלבד (לא כל הדף) כדי לצמצם false positives.
-    if (expectedUser?.name) {
-      const identityCheck = await chrome.scripting.executeScript({
-        target: { tabId },
-        func: () => {
-          const nav = document.querySelector('[role="banner"]') || document.querySelector('nav') || document;
-          const GENERIC_ALTS = ["תמונת פרופיל", "profile picture", "profile photo", "avatar", "קבוצה ציבורית", "קבוצה פרטית", "public group", "private group", "facebook"];
-          const imgs = Array.from(nav.querySelectorAll('img[alt]'));
-          const candidate = imgs.map(img => img.getAttribute('alt')?.trim()).find(alt => {
-            if (!alt) return false;
-            if (GENERIC_ALTS.some(g => alt.toLowerCase().includes(g.toLowerCase()))) return false;
-            const words = alt.split(/\s+/);
-            return words.length >= 2 && words.length <= 4 && /^[֐-׿a-zA-Z\s'’-]+$/.test(alt);
-          });
-          return candidate || null;
-        },
-      });
-      const detectedIdentity = identityCheck?.[0]?.result;
-      const nameMatches = detectedIdentity && detectedIdentity.includes(expectedUser.name.split(' ')[0]);
-      if (detectedIdentity && !nameMatches) {
-        throw new Error(`חסימת זהות בסנכרון: צפוי "${expectedUser.name}" אך זוהה "${detectedIdentity}" - הסנכרון נעצר לפני שנכתב שום נתון`);
-      }
-    }
+    const wrongUser = await detectWrongNavUser(tabId, expectedUser);
+    if (wrongUser) throw new Error(`חסימת זהות בסנכרון: צפוי "${expectedUser.name}" אך זוהה "${wrongUser}" - הסנכרון נעצר לפני שנכתב שום נתון`);
 
     // לחץ על "קבוצות" בניווט הראשי
     await chrome.scripting.executeScript({
@@ -749,11 +729,12 @@ async function syncGroups(job, token, deviceId, expectedUser) {
       if (found.size > lastReportedSize) {
         noNewCount = 0;
         lastReportedSize = found.size;
+        // דיווח התקדמות בלבד - נפילת רשת כאן לא מפילה סנכרון של 20 דקות
         await fetch(`${API_BASE}/api/extension/sync/${job.id}?token=${token}&deviceId=${deviceId || ""}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ status: "running", groupsFound: found.size }),
-        });
+        }).catch(() => {});
       } else {
         noNewCount++;
         if (noNewCount >= 15) break;
@@ -859,28 +840,8 @@ async function mergeDuplicateGroups(job, token, deviceId, expectedUser) {
     await new Promise((resolve) => chrome.debugger.attach({ tabId }, "1.3", resolve));
     dialogListener = await attachDialogAutoAccept(tabId);
 
-    if (expectedUser?.name) {
-      const identityCheck = await chrome.scripting.executeScript({
-        target: { tabId },
-        func: () => {
-          const nav = document.querySelector('[role="banner"]') || document.querySelector('nav') || document;
-          const GENERIC_ALTS = ["תמונת פרופיל", "profile picture", "profile photo", "avatar", "קבוצה ציבורית", "קבוצה פרטית", "public group", "private group", "facebook"];
-          const imgs = Array.from(nav.querySelectorAll('img[alt]'));
-          const candidate = imgs.map(img => img.getAttribute('alt')?.trim()).find(alt => {
-            if (!alt) return false;
-            if (GENERIC_ALTS.some(g => alt.toLowerCase().includes(g.toLowerCase()))) return false;
-            const words = alt.split(/\s+/);
-            return words.length >= 2 && words.length <= 4 && /^[֐-׿a-zA-Z\s'’-]+$/.test(alt);
-          });
-          return candidate || null;
-        },
-      });
-      const detectedIdentity = identityCheck?.[0]?.result;
-      const nameMatches = detectedIdentity && detectedIdentity.includes(expectedUser.name.split(' ')[0]);
-      if (detectedIdentity && !nameMatches) {
-        throw new Error(`חסימת זהות בניקוי כפילויות: צפוי "${expectedUser.name}" אך זוהה "${detectedIdentity}" - הפעולה נעצרה`);
-      }
-    }
+    const wrongUser = await detectWrongNavUser(tabId, expectedUser);
+    if (wrongUser) throw new Error(`חסימת זהות בניקוי כפילויות: צפוי "${expectedUser.name}" אך זוהה "${wrongUser}" - הפעולה נעצרה`);
 
     let mergedCount = 0, skippedCount = 0, processed = 0;
     for (const s of suspects) {
@@ -1045,6 +1006,28 @@ function walkForGroups(obj, map, depth) {
   for (const v of Object.values(obj)) {
     if (v && typeof v === "object") walkForGroups(v, map, depth + 1);
   }
+}
+
+// בדיקת זהות משותפת לסנכרון ולניקוי כפילויות (היה מועתק פעמיים): מחזיר את השם שזוהה
+// בסרגל העליון אם הוא *לא* תואם למשתמש הצפוי, אחרת null. לא ודאי (אין img[alt]) => null.
+async function detectWrongNavUser(tabId, expectedUser) {
+  if (!expectedUser?.name) return null;
+  const r = await chrome.scripting.executeScript({ target: { tabId }, func: pageNavIdentity });
+  const detected = r?.[0]?.result;
+  return detected && !detected.includes(expectedUser.name.split(' ')[0]) ? detected : null;
+}
+
+function pageNavIdentity() {
+  const nav = document.querySelector('[role="banner"]') || document.querySelector('nav') || document;
+  const GENERIC_ALTS = ["תמונת פרופיל", "profile picture", "profile photo", "avatar", "קבוצה ציבורית", "קבוצה פרטית", "public group", "private group", "facebook"];
+  const imgs = Array.from(nav.querySelectorAll('img[alt]'));
+  const candidate = imgs.map(img => img.getAttribute('alt')?.trim()).find(alt => {
+    if (!alt) return false;
+    if (GENERIC_ALTS.some(g => alt.toLowerCase().includes(g.toLowerCase()))) return false;
+    const words = alt.split(/\s+/);
+    return words.length >= 2 && words.length <= 4 && /^[\u0590-\u05FFa-zA-Z\s'’-]+$/.test(alt);
+  });
+  return candidate || null;
 }
 
 // השוואת טקסט עמידה לעיצוב של פייסבוק: בלי רווחים, ירידות שורה ותווי כיווניות

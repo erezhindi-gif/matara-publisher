@@ -19,6 +19,21 @@
   window.__scenario = scenario;
   const record = (kind, data) => fetch("/__record", { method: "POST", body: JSON.stringify({ kind, scenario, ...data }) }).catch(() => {});
 
+  // "כל הקבוצות שהצטרפת אליהן" - לסנכרון קבוצות
+  if (scenario === "joins") {
+    main.insertAdjacentHTML("beforeend", `
+      <aside><a href="https://www.facebook.com/groups/sidebar1/">הצגת הקבוצה</a></aside>
+      <div class="card"><div>דרושים בנתניה</div><a href="https://www.facebook.com/groups/123456789/">הצגת הקבוצה</a></div>
+      <div class="card"><div>עבודה במודיעין</div><a href="https://www.facebook.com/groups/JobsModiin/">הצגת הקבוצה</a></div>
+      <div class="card"><div>ביקור האחרון: לפני שבוע</div><div>קבוצת נהגים</div><a href="https://www.facebook.com/groups/987654321/">הצגת הקבוצה</a></div>`);
+    return;
+  }
+  if (scenario === "home" && parts[0] === "groups") {
+    main.insertAdjacentHTML("beforeend", `<a href="https://www.facebook.com/groups/joins/">כל הקבוצות שהצטרפת אליהן</a>`);
+    return;
+  }
+  if (parts.length === 0) return; // דף הבית - רק הסרגל העליון
+
   if (flags.has("suspended")) {
     main.insertAdjacentHTML("beforeend", `<div>הקבוצה מושהית</div><div>מנהל השהה את הקבוצה הזו</div>`);
   }

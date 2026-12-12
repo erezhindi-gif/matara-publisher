@@ -21,7 +21,7 @@ const FIXTURE = fs.readFileSync(path.join(here, "fixtures/fb.html"), "utf8");
 export const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 export const IMAGE_URL = "https://images.test/campaign.png";
 
-export async function createHarness({ timeScale = 0.15, apiResponses = {}, failApi = null } = {}) {
+export async function createHarness({ timeScale = 0.15, apiResponses = {}, failApi = null, fbUserName = "נועה מילנה" } = {}) {
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
   const recorded = []; // מה שהדף המדומה "פרסם"
@@ -34,7 +34,8 @@ export async function createHarness({ timeScale = 0.15, apiResponses = {}, failA
       recorded.push(JSON.parse(route.request().postData() || "{}"));
       return route.fulfill({ status: 200, body: "ok" });
     }
-    return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: FIXTURE });
+    // fbUserName: מי "מחובר" לפייסבוק המדומה (תמונת הפרופיל בסרגל ובחלון הכתיבה)
+    return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: FIXTURE.replaceAll("נועה מילנה", fbUserName) });
   });
 
   const harness = { failApi };
@@ -169,7 +170,7 @@ export async function createHarness({ timeScale = 0.15, apiResponses = {}, failA
   const code = fs.readFileSync(path.join(ROOT, "extension/background.js"), "utf8");
   vm.runInContext(code, ctx, { filename: "background.js" });
   // פונקציות שאינן גלובליות (let/const) - חושפים לבדיקות
-  vm.runInContext("globalThis.__ext = { publishPost, healthCheck: typeof healthCheck === 'function' ? healthCheck : null, updatePostStatus, autoLogin, store: null }", ctx);
+  vm.runInContext("globalThis.__ext = { publishPost, syncGroups, healthCheck: typeof healthCheck === 'function' ? healthCheck : null, updatePostStatus, autoLogin }", ctx);
   store.deviceId = "device_test";
 
   return {
