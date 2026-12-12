@@ -19,8 +19,12 @@ async function requireOwnedCampaign(id: string) {
   if (!isAdmin && campaign.userId !== userId) {
     return { error: NextResponse.json({ error: "Not found" }, { status: 404 }) };
   }
-  return { campaign };
+  return { campaign, session };
 }
+
+const EDITABLE = ["title", "content", "imageUrls", "templateIds", "groupIds", "scheduledAt", "status", "recurring",
+  "whatsappLink", "whatsappMessage", "emailLink", "backgroundIndex"] as const;
+const STATUSES = ["approved", "paused", "draft", "pending_approval"];
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -41,7 +45,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (auth.error) return auth.error;
 
   const body = await req.json();
-  const data: Record<string, unknown> = { ...body };
+  // רשימה סגורה של שדות. עד עכשיו כל הגוף נשמר כמו שהוא ({...body}), כך שמשתמש רגיל
+  // יכול היה לשלוח userId של פרופיל אחר - והקמפיין שלו היה יוצא מחשבון הפייסבוק
+  // של הפרופיל האחר. גם "דחה" שלח rejectNote (לא קיים בסכימה) ונפל בשגיאה.
+  const isAdmin = (auth.session?.user as { role?: string })?.role === "admin";
+  const data: Record<string, unknown> = {};
+  for (const key of EDITABLE) if (key in body) data[key] = body[key];
+  if ("status" in data && !STATUSES.includes(String(data.status))) delete data.status;
+  if (isAdmin && typeof body.userId === "string" && body.userId) data.userId = body.userId;
   if (body.scheduledAt) data.scheduledAt = new Date(body.scheduledAt);
   if (Array.isArray(body.templateIds)) data.templateIds = JSON.stringify(body.templateIds);
   if (Array.isArray(body.groupIds)) data.groupIds = JSON.stringify(body.groupIds);
@@ -54,7 +65,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     });
   }
 
-  const campaign = await prisma.campaign.update({ where: { id }, data: Object.fromEntries(Object.entries(data).filter(([k]) => k !== "retryFailed")), include: { posts: true } });
+  const campaign = await prisma.campaign.update({ where: { id }, data, include: { posts: true } });
 
   // כשמאשרים קמפיין - צור Post לכל קבוצה אם עדיין אין
   if (body.status === "approved" && campaign.posts.length === 0) {

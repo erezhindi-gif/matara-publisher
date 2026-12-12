@@ -133,6 +133,13 @@ describe("דשבורד: משתמש רגיל לא יכול להעביר קמפי�
     expect(jb.posts.map((p: { id: string }) => p.id)).toEqual([B.post.id]);
   });
 
+  it("כפתור 'דחה' (status=draft + rejectNote) לא נופל בשגיאה", async () => {
+    loginAs(A.sessionUser);
+    const res = await campaignById.PATCH(req(`/api/campaigns/${A.campaign.id}`, { method: "PATCH", body: { status: "draft", rejectNote: "לא טוב" } }), params(A.campaign.id));
+    expect(res.status).toBe(200);
+    expect((await prisma.campaign.findUnique({ where: { id: A.campaign.id } }))!.status).toBe("draft");
+  });
+
   it("A לא יכול לערוך קמפיין של B", async () => {
     loginAs(A.sessionUser);
     const res = await campaignById.PATCH(req(`/api/campaigns/${B.campaign.id}`, { method: "PATCH", body: { content: "x" } }), params(B.campaign.id));
