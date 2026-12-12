@@ -1,12 +1,12 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f4f6fb;
+  --background: #f5f6fb;
   --foreground: #0f1226;
 
   /* פלטה עתידנית: ציאן חשמלי -> סגול-אינדיגו נאון, במקום סגול-ורוד חם */
-  --brand-from: #06b6d4;
-  --brand-to: #7c3aed;
+  --brand-from: #22d3ee;
+  --brand-to: #a855f7;
   --brand-solid: #2dd4bf;
   --brand-glow: rgba(45, 212, 191, 0.35);
 }
@@ -46,4 +46,10 @@ body {
     linear-gradient(rgba(45, 212, 191, 0.06) 1px, transparent 1px),
     linear-gradient(90deg, rgba(45, 212, 191, 0.06) 1px, transparent 1px);
   background-size: 24px 24px;
+}
+
+/* עיצוב 2026-12: כרטיסים לבנים בכל הדפים - צל רך וגבול עדין במקום קו אפור חד */
+main .bg-white.rounded-2xl {
+  border-color: #eceef5;
+  box-shadow: 0 8px 24px -14px rgba(15, 23, 42, 0.22);
 }

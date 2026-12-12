@@ -1,5 +1,6 @@
 "use client";
 
+import MemberCount from "@/components/MemberCount";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -293,11 +294,11 @@ export default function CampaignDetailPage() {
   const ownerName = profiles.find((p) => p.userId && p.userId === campaign.userId)?.name;
 
   return (
-    <main className="min-h-screen bg-gray-50 text-gray-900 p-4 md:p-8" dir="rtl">
+    <main className="min-h-screen text-slate-900 px-4 md:px-8 pt-2 md:pt-8 pb-8" dir="rtl">
       <div className="max-w-2xl mx-auto">
         <div className="flex items-center gap-4 mb-8">
           <Link href="/campaigns" className="text-gray-500 hover:text-gray-900">← קמפיינים</Link>
-          <h1 className="text-2xl font-bold flex-1">{campaign.title}</h1>
+          <h1 className="text-2xl md:text-3xl font-extrabold flex-1">{campaign.title}</h1>
           {mode === "view" && (
             <div className="flex gap-2">
               <button onClick={startEdit} className="text-sm bg-white border border-gray-300 hover:border-gray-400 rounded-xl px-4 py-2 transition-colors">✏️ ערוך</button>
@@ -405,6 +406,7 @@ export default function CampaignDetailPage() {
             {campaign.posts.length > 0 && (
               <CampaignResults
                 posts={campaign.posts}
+                memberCounts={Object.fromEntries(businessTemplates.flatMap((t) => t.groups.map((g) => [g.fbGroupId, g.memberCount] as const)).filter(([, n]) => n))}
                 onRetryFailed={async () => {
                   await fetch(`/api/campaigns/${id}`, {
                     method: "PATCH",
@@ -483,7 +485,7 @@ export default function CampaignDetailPage() {
                         <button
                           key={i}
                           onClick={() => setEditDays(d => d.includes(i) ? d.filter(x => x !== i) : [...d, i])}
-                          className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${editDays.includes(i) ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}
+                          className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${editDays.includes(i) ? "bg-indigo-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}
                         >
                           {name}
                         </button>
@@ -614,13 +616,13 @@ export default function CampaignDetailPage() {
               <div className="flex gap-2 mb-4">
                 <button
                   onClick={() => setDupMode("template")}
-                  className={`flex-1 py-2 rounded-xl text-sm font-medium transition-colors ${dupMode === "template" ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}
+                  className={`flex-1 py-2 rounded-xl text-sm font-medium transition-colors ${dupMode === "template" ? "bg-indigo-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}
                 >
                   תבניות
                 </button>
                 <button
                   onClick={() => setDupMode("groups")}
-                  className={`flex-1 py-2 rounded-xl text-sm font-medium transition-colors ${dupMode === "groups" ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}
+                  className={`flex-1 py-2 rounded-xl text-sm font-medium transition-colors ${dupMode === "groups" ? "bg-indigo-600 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}
                 >
                   קבוצות בודדות
                 </button>
@@ -657,7 +659,7 @@ export default function CampaignDetailPage() {
                       />
                       <div className="flex-1 min-w-0">
                         <div className="text-sm truncate">{g.name}</div>
-                        {g.memberCount && <div className="text-xs text-gray-400">{g.memberCount.toLocaleString()} חברים</div>}
+                        <MemberCount n={g.memberCount} className="mt-0.5" />
                       </div>
                     </label>
                   ))}

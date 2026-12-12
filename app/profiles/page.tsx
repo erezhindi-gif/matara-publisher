@@ -132,11 +132,11 @@ export default function ProfilesPage() {
   const todayTotal = filtered.reduce((sum, p) => sum + (p.postsToday || 0), 0);
 
   return (
-    <main className="min-h-screen bg-gray-50 text-gray-900" dir="rtl">
-      <div className="bg-white border-b border-gray-200 px-4 md:px-8 py-5">
+    <main className="min-h-screen text-slate-900" dir="rtl">
+      <div className="px-4 md:px-8 pt-2 md:pt-8 pb-2">
         <div className="max-w-3xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-4">
-            <h1 className="text-xl font-bold">פרופילי פייסבוק</h1>
+            <h1 className="text-2xl md:text-3xl font-extrabold">פרופילי פייסבוק</h1>
           </div>
           <button onClick={() => setShowNew(true)} className="brand-gradient hover:opacity-90 text-white rounded-full px-5 py-2.5 text-sm font-semibold transition-opacity">
             + הוסף פרופיל

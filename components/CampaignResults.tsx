@@ -1,5 +1,6 @@
 "use client";
 // דף תוצאות קמפיין: סיכום לפי מצב + שורה לכל קבוצה עם מצב, שעה, סיבה וקישור לפייסבוק.
+import MemberCount from "@/components/MemberCount";
 import { useState } from "react";
 import { PostRow, statusMeta, shortReason, facebookLink, summarize } from "@/lib/postStatus";
 
@@ -11,7 +12,7 @@ const FILTERS = [
   { key: "queue", label: "בתור" },
 ] as const;
 
-export function CampaignResults({ posts, onRetryFailed }: { posts: PostRow[]; onRetryFailed?: () => void }) {
+export function CampaignResults({ posts, onRetryFailed, memberCounts }: { posts: PostRow[]; onRetryFailed?: () => void; memberCounts?: Record<string, number | null> }) {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["key"]>("all");
   const s = summarize(posts);
   const shown = filter === "all" ? posts : posts.filter((p) => statusMeta(p.status).group === filter);
@@ -38,7 +39,7 @@ export function CampaignResults({ posts, onRetryFailed }: { posts: PostRow[]; on
       <div className="flex gap-1 mb-3 flex-wrap">
         {FILTERS.map((f) => (
           <button key={f.key} onClick={() => setFilter(f.key)}
-            className={`text-xs rounded-full px-3 py-1 ${filter === f.key ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>
+            className={`text-xs rounded-full px-3 py-1 ${filter === f.key ? "bg-indigo-600 text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>
             {f.label} ({count(f.key)})
           </button>
         ))}
@@ -55,7 +56,10 @@ export function CampaignResults({ posts, onRetryFailed }: { posts: PostRow[]; on
             <div key={p.id} className="py-2.5 text-sm" data-testid="result-row">
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="truncate text-gray-800">{p.groupName}</div>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="truncate text-gray-800">{p.groupName}</span>
+                    {memberCounts && <MemberCount n={memberCounts[p.fbGroupId]} />}
+                  </div>
                   <div className={`text-xs ${meta.color}`}>
                     {meta.label}
                     {withImage && <span title="פורסם עם תמונה (אומת)" className="mr-1">📷</span>}

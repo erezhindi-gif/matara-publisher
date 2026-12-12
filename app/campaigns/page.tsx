@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { getBusinessFilter } from "@/lib/businessFilter";
-import { liveStatus, liveInfo } from "@/lib/liveStatus";
+import { liveStatus } from "@/lib/liveStatus";
+import CampaignCard from "@/components/CampaignCard";
 import { useSession } from "next-auth/react";
 import { profileColorMap } from "@/lib/profileColors";
 
@@ -20,8 +21,6 @@ type Campaign = {
   userId: string | null;
   imageUrls?: string[] | null;
 };
-
-const DAY_SHORT = ["א", "ב", "ג", "ד", "ה", "ו", "ש"];
 
 export default function CampaignsPage() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
@@ -73,31 +72,29 @@ export default function CampaignsPage() {
   });
 
   return (
-    <main className="min-h-screen bg-gray-50 text-gray-900" dir="rtl">
-      {/* Header */}
-      <div className="bg-white border-b border-gray-200 px-4 md:px-8 py-5">
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <h1 className="text-xl font-bold">קמפיינים</h1>
+    <main className="min-h-screen text-slate-900" dir="rtl">
+      <div className="max-w-7xl mx-auto px-4 md:px-8 pt-2 md:pt-8 pb-6">
+        <div className="flex items-center justify-between mb-5">
+          <div>
+            <h1 className="text-2xl md:text-3xl font-extrabold">קמפיינים</h1>
+            <p className="text-sm text-slate-500 mt-1">{loading ? "טוען..." : `${filtered.length} קמפיינים`}</p>
           </div>
-          <Link href="/campaigns/new" className="brand-gradient hover:opacity-90 text-white rounded-full px-5 py-2.5 text-sm font-semibold transition-opacity">
+          <Link href="/campaigns/new" className="hidden md:inline-flex bg-gradient-to-l from-cyan-400 to-purple-500 hover:opacity-90 text-white rounded-xl px-5 py-2.5 text-sm font-bold shadow-lg shadow-purple-500/30 transition-opacity">
             + קמפיין חדש
           </Link>
         </div>
-      </div>
 
-      <div className="max-w-7xl mx-auto px-4 md:px-8 py-6">
         {/* Search + Filter */}
         <div className="flex flex-col sm:flex-row gap-3 mb-6">
           <input
             type="text"
             placeholder="חפש קמפיינים לפי שם, תבנית או תוכן..."
-            className="flex-1 min-w-0 bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-blue-400"
+            className="flex-1 min-w-0 bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm shadow-sm focus:outline-none focus:border-indigo-400"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
           <select
-            className="bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none"
+            className="bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm shadow-sm focus:outline-none"
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value)}
           >
@@ -131,98 +128,15 @@ export default function CampaignsPage() {
         {/* Grid */}
         {!loading && filtered.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {filtered.map((c) => {
-              const statusInfo = liveInfo(c);
-              const cnt = (s: string) => c.posts.filter((p) => p.status === s).length;
-              const published = cnt("published");
-              const waitingAdmin = cnt("pending_admin");
-              const inQueue = cnt("pending") + cnt("running");
-              const bad = cnt("failed") + cnt("group_suspended") + cnt("needs_membership_answer") + cnt("pending_limit");
-              const total = c.posts.length;
-              let templateCount = 0;
-              try { templateCount = JSON.parse(c.templateIds || "[]").length; } catch { templateCount = 0; }
-              const scheduledDate = c.scheduledAt ? new Date(c.scheduledAt) : null;
-
-              return (
-                <Link
-                  key={c.id}
-                  href={`/campaigns/${c.id}`}
-                  className="bg-white border border-gray-200 rounded-2xl overflow-hidden hover:shadow-md hover:border-blue-300 transition-all group"
-                >
-                  {/* פס צבע לפי פרופיל (אדמין) */}
-                  <div className="h-1.5 w-full" style={{ background: isAdmin && c.userId && colors[c.userId] ? colors[c.userId].dot : "#3b82f6" }} />
-
-                  <div className="p-4">
-                    {/* Status badge */}
-                    <div className="flex items-center justify-between mb-3">
-                      <span className={`text-xs font-medium px-2.5 py-1 rounded-full ${statusInfo.bg} ${statusInfo.color}`}>
-                        {statusInfo.label}
-                      </span>
-                      {isAdmin && c.userId && profileName(c.userId) ? (
-                        <span className="text-xs font-medium px-2 py-0.5 rounded-full truncate max-w-[45%]" style={{ background: colors[c.userId]?.soft, color: colors[c.userId]?.text }}>
-                          {profileName(c.userId)}
-                        </span>
-                      ) : (
-                        <span className="text-xs text-gray-400">{c.business.name.split(" ")[0]}</span>
-                      )}
-                    </div>
-
-                    {/* Title + image thumbnail */}
-                    <div className="flex items-start gap-3 mb-2">
-                      {c.imageUrls?.[0] ? (
-                        <button
-                          type="button"
-                          title="פתיחת התמונה בגודל מלא"
-                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); setFullImage(c.imageUrls![0]); }}
-                          className="shrink-0 w-16 h-16 rounded-lg overflow-hidden border border-gray-200 bg-gray-50 hover:ring-2 hover:ring-blue-400 transition"
-                        >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={c.imageUrls[0]} alt="" loading="lazy" className="w-full h-full object-cover" />
-                        </button>
-                      ) : null}
-                      <h2 className="font-semibold text-sm leading-tight line-clamp-3 group-hover:text-blue-600 transition-colors">
-                        {c.title}
-                      </h2>
-                    </div>
-
-                    {/* Content preview */}
-                    <p className="text-xs text-gray-500 line-clamp-3 mb-4 leading-relaxed">
-                      {c.content}
-                    </p>
-
-                    {/* Footer */}
-                    <div className="border-t border-gray-100 pt-3 space-y-1.5">
-                      {scheduledDate ? (
-                        <div className="flex items-center justify-between text-xs text-gray-500">
-                          <span className="font-medium">
-                            {DAY_SHORT[scheduledDate.getDay()]}׳ {scheduledDate.toLocaleDateString("he-IL")}
-                          </span>
-                          <span className="font-semibold text-gray-700">
-                            {scheduledDate.toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}
-                          </span>
-                        </div>
-                      ) : (
-                        <div className="text-xs text-gray-400">לא מתוזמן</div>
-                      )}
-                      <div className="text-xs text-gray-400">
-                        {total > 0
-                          ? <span className="flex flex-wrap gap-x-2">
-                              <span>{total} קבוצות</span>
-                              <span className="text-green-600">✓ {published} פורסמו</span>
-                              {waitingAdmin > 0 && <span className="text-amber-600">⏸ {waitingAdmin} ממתינים למנהל</span>}
-                              {inQueue > 0 && <span className="text-purple-600">⏳ {inQueue} בתור</span>}
-                              {bad > 0 && <span className="text-red-600">✗ {bad} נכשלו</span>}
-                            </span>
-                          : templateCount > 0
-                            ? <span className="text-gray-500">{templateCount} תבניות</span>
-                            : <span className="text-orange-500">טרם הוקצו קבוצות</span>
-                        }
-                      </div>
-                    </div>
-                  </div>
-                </Link>
-              );
-            })}
+            {filtered.map((c) => (
+              <CampaignCard
+                key={c.id}
+                c={c}
+                color={isAdmin && c.userId ? colors[c.userId] : undefined}
+                ownerName={isAdmin && c.userId ? profileName(c.userId) : undefined}
+                onImage={setFullImage}
+              />
+            ))}
           </div>
         )}
       </div>

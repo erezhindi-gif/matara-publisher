@@ -1,5 +1,6 @@
 "use client";
 
+import { formatMembers } from "@/components/MemberCount";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { getBusinessFilter } from "@/lib/businessFilter";
@@ -70,11 +71,11 @@ export default function TemplatesPage() {
   }
 
   return (
-    <main className="min-h-screen bg-white text-gray-900 p-4 md:p-8" dir="rtl">
+    <main className="min-h-screen text-slate-900 px-4 md:px-8 pt-2 md:pt-8 pb-8" dir="rtl">
       <div className="max-w-4xl mx-auto">
         <div className="flex items-center justify-between mb-8">
           <div className="flex items-center gap-4">
-            <h1 className="text-2xl font-bold">תבניות קבוצות</h1>
+            <h1 className="text-2xl md:text-3xl font-extrabold">תבניות קבוצות</h1>
           </div>
           <button onClick={() => setShowNew(true)} className="brand-gradient hover:opacity-90 text-white rounded-full px-5 py-2.5 font-semibold transition-opacity">
             + תבנית חדשה
@@ -152,7 +153,7 @@ export default function TemplatesPage() {
                           {t.groups.slice(0, 3).map((g) => (
                             <div key={g.id} className="text-xs text-gray-500 flex justify-between">
                               <span>{g.name}</span>
-                              {g.memberCount && <span>{g.memberCount.toLocaleString()} חברים</span>}
+                              {formatMembers(g.memberCount) && <span className="whitespace-nowrap">👥 {formatMembers(g.memberCount)}</span>}
                             </div>
                           ))}
                           {t.groups.length > 3 && (

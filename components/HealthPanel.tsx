@@ -19,12 +19,15 @@ export default function HealthPanel({ compact = false, refreshKey = 0 }: { compa
   if (compact) {
     if (failing.length === 0) return null;
     return (
-      <div className="bg-red-50 border border-red-300 rounded-2xl p-4 mb-6">
-        <div className="font-semibold text-red-800">⚠️ בדיקת התקינות מצאה שינוי בפייסבוק - פרסום עלול להיכשל</div>
-        {failing.map((r) => (
-          <div key={r.profileId} className="text-sm text-red-700 mt-1">{r.profileName}: {r.summary}</div>
-        ))}
-        <a href="/sync" className="text-sm text-red-800 underline mt-2 inline-block">לפרטים ולבדיקה חוזרת ←</a>
+      <div className="bg-orange-50 border border-orange-200 rounded-2xl p-4 mb-5 flex items-start gap-3">
+        <span className="text-xl leading-6">⚠️</span>
+        <div className="flex-1 min-w-0">
+          <div className="font-bold text-orange-900">פייסבוק שינתה משהו - פרסום עלול להיכשל</div>
+          {failing.map((r) => (
+            <div key={r.profileId} className="text-sm text-orange-800 mt-0.5">{r.profileName}: {r.summary}</div>
+          ))}
+        </div>
+        <a href="/sync" className="flex-shrink-0 bg-orange-600 hover:bg-orange-700 text-white rounded-xl px-4 py-2 text-sm font-bold">לבדיקה</a>
       </div>
     );
   }

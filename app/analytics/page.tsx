@@ -110,10 +110,10 @@ export default function AnalyticsPage() {
   ];
 
   return (
-    <main className="min-h-screen bg-gray-50 text-gray-900" dir="rtl">
-      <div className="bg-white border-b border-gray-200 px-4 md:px-8 py-5">
+    <main className="min-h-screen text-slate-900" dir="rtl">
+      <div className="px-4 md:px-8 pt-2 md:pt-8 pb-2">
         <div className="max-w-5xl mx-auto flex items-center gap-4">
-          <h1 className="text-xl font-bold">אנליטיקס</h1>
+          <h1 className="text-2xl md:text-3xl font-extrabold">אנליטיקס</h1>
         </div>
       </div>
 
@@ -122,11 +122,11 @@ export default function AnalyticsPage() {
         {!loading && visibleProfiles.length > 1 && (
           <div className="flex flex-wrap gap-2 mb-6">
             <div className="text-xs text-gray-500 w-full mb-1">פילטר לפי פרופיל:</div>
-            <button onClick={() => setFilterProfileId("all")} className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors ${filterProfileId === "all" ? "bg-blue-600 text-white" : "bg-white border border-gray-300 hover:border-gray-400"}`}>
+            <button onClick={() => setFilterProfileId("all")} className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors ${filterProfileId === "all" ? "bg-indigo-600 text-white" : "bg-white border border-gray-300 hover:border-gray-400"}`}>
               כל הפרופילים
             </button>
             {visibleProfiles.map((p) => (
-              <button key={p.id} onClick={() => setFilterProfileId(p.id)} className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors ${filterProfileId === p.id ? "bg-blue-600 text-white" : "bg-white border border-gray-300 hover:border-gray-400"}`}>
+              <button key={p.id} onClick={() => setFilterProfileId(p.id)} className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors ${filterProfileId === p.id ? "bg-indigo-600 text-white" : "bg-white border border-gray-300 hover:border-gray-400"}`}>
                 <span className={`inline-block w-2 h-2 rounded-full ml-1.5 ${p.isActive ? "bg-green-500" : "bg-gray-400"}`} />
                 {p.name}
               </button>

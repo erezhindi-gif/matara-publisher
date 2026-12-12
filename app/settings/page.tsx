@@ -108,10 +108,10 @@ export default function SettingsPage() {
   }));
 
   return (
-    <main className="min-h-screen bg-gray-50 text-gray-900 p-4 md:p-8" dir="rtl">
+    <main className="min-h-screen text-slate-900 px-4 md:px-8 pt-2 md:pt-8 pb-8" dir="rtl">
       <div className="max-w-2xl mx-auto">
         <div className="flex items-center gap-4 mb-8">
-          <h1 className="text-2xl font-bold">הגדרות</h1>
+          <h1 className="text-2xl md:text-3xl font-extrabold">הגדרות</h1>
         </div>
 
         {/* Contact Links */}

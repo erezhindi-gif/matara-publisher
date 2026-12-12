@@ -183,16 +183,16 @@ export default function SchedulePage() {
   const unscheduled = campaigns.filter((c) => !c.scheduledAt);
 
   return (
-    <main className="min-h-screen bg-gray-50 text-gray-900" dir="rtl">
+    <main className="min-h-screen text-slate-900" dir="rtl">
       {/* Header */}
-      <div className="bg-white border-b border-gray-200 px-4 md:px-8 py-5 md:sticky md:top-0 md:z-10">
+      <div className="px-4 md:px-8 pt-2 md:pt-8 pb-2">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-4">
-            <h1 className="text-xl font-bold">לוח תזמונים</h1>
+            <h1 className="text-2xl md:text-3xl font-extrabold">לוח תזמונים</h1>
           </div>
           <div className="flex gap-2">
-            <button onClick={() => setView("week")} className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors ${view === "week" ? "bg-blue-600 text-white" : "bg-white border border-gray-300 hover:border-gray-400"}`}>שבועי</button>
-            <button onClick={() => setView("list")} className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors ${view === "list" ? "bg-blue-600 text-white" : "bg-white border border-gray-300 hover:border-gray-400"}`}>רשימה</button>
+            <button onClick={() => setView("week")} className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors ${view === "week" ? "bg-indigo-600 text-white" : "bg-white border border-gray-300 hover:border-gray-400"}`}>שבועי</button>
+            <button onClick={() => setView("list")} className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors ${view === "list" ? "bg-indigo-600 text-white" : "bg-white border border-gray-300 hover:border-gray-400"}`}>רשימה</button>
           </div>
         </div>
       </div>
@@ -231,9 +231,9 @@ export default function SchedulePage() {
                 const isToday = day.getTime() === today.getTime();
                 const dayCampaigns = campaignsForDay(day);
                 return (
-                  <div key={i} ref={isToday ? centerToday : undefined} className={`rounded-2xl border min-h-[180px] overflow-hidden ${isToday ? "border-blue-400 ring-1 ring-blue-400" : "border-gray-200"}`}>
+                  <div key={i} ref={isToday ? centerToday : undefined} className={`rounded-2xl border min-h-[180px] overflow-hidden ${isToday ? "border-indigo-400 ring-1 ring-indigo-400" : "border-gray-200"}`}>
                     {/* Day header */}
-                    <div className={`px-3 py-2 text-center border-b ${isToday ? "bg-blue-600 border-blue-500" : "bg-white border-gray-100"}`}>
+                    <div className={`px-3 py-2 text-center border-b ${isToday ? "bg-indigo-600 border-indigo-500" : "bg-white border-gray-100"}`}>
                       <div className={`text-xs font-bold ${isToday ? "text-white" : "text-gray-600"}`}>{DAY_FULL[i]}</div>
                       <div className={`text-lg font-bold ${isToday ? "text-white" : "text-gray-900"}`}>{day.getDate()}</div>
                       <div className={`text-xs ${isToday ? "text-blue-100" : "text-gray-400"}`}>
