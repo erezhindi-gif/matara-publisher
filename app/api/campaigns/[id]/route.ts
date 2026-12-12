@@ -65,6 +65,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     });
   }
 
+  // ביטול מהדשבורד (כמו ב-API החיצוני): הקמפיין לא יוצא יותר, ומה שממתין בתור מסומן "בוטל".
+  // מה שכבר פורסם נשאר כמו שהוא.
+  if (body.cancel === true) {
+    data.cancelledAt = auth.campaign!.cancelledAt ?? new Date();
+    await prisma.post.updateMany({ where: { campaignId: id, status: "pending" }, data: { status: "cancelled" } });
+  }
+
   const campaign = await prisma.campaign.update({ where: { id }, data, include: { posts: true } });
 
   // כשמאשרים קמפיין - צור Post לכל קבוצה אם עדיין אין
@@ -80,7 +87,13 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   const auth = await requireOwnedCampaign(id);
   if (auth.error) return auth.error;
 
-  await prisma.post.deleteMany({ where: { campaignId: id } });
-  await prisma.campaign.delete({ where: { id } });
+  // מחיקה מלאה, הכול או כלום. מחיקת ה-Post-ים מוציאה אותם מהתור, אז שום פוסט ממתין
+  // לא יישלח לתוסף אחרי זה. פוסט שהתוסף כבר באמצע לפרסם (running) אי אפשר לעצור
+  // מהשרת; הדיווח שלו אחרי המחיקה יקבל 404 ולא ייכתב לשום מקום.
+  await prisma.$transaction([
+    prisma.post.deleteMany({ where: { campaignId: id } }),
+    prisma.campaignProfile.deleteMany({ where: { campaignId: id } }),
+    prisma.campaign.delete({ where: { id } }),
+  ]);
   return NextResponse.json({ ok: true });
 }

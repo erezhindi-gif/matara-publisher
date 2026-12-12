@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getBusinessFilter } from "@/lib/businessFilter";
+import { useProfileFilter } from "@/lib/useProfileFilter";
 import { liveStatus } from "@/lib/liveStatus";
 
 type Profile = {
@@ -32,13 +32,8 @@ export default function AnalyticsPage() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [loading, setLoading] = useState(true);
   const [filterProfileId, setFilterProfileId] = useState<string>("all");
-  const [businessFilter, setBusinessFilterState] = useState(() => getBusinessFilter());
+  const businessFilter = useProfileFilter();
 
-  useEffect(() => {
-    const handler = () => setBusinessFilterState(getBusinessFilter());
-    window.addEventListener("businessFilterChange", handler);
-    return () => window.removeEventListener("businessFilterChange", handler);
-  }, []);
 
   useEffect(() => {
     Promise.all([

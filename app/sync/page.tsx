@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { getBusinessFilter } from "@/lib/businessFilter";
+import { useProfileFilter } from "@/lib/useProfileFilter";
 import HealthPanel from "@/components/HealthPanel";
 
 type Profile = { id: string; name: string; businessId: string; userId: string | null };
@@ -10,7 +10,7 @@ type Profile = { id: string; name: string; businessId: string; userId: string | 
 export default function SyncPage() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [selectedProfileId, setSelectedProfileId] = useState("");
-  const [businessFilter, setBusinessFilterState] = useState(() => getBusinessFilter());
+  const businessFilter = useProfileFilter();
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobType, setJobType] = useState<string>("sync");
   const [jobStatus, setJobStatus] = useState<string | null>(null);
@@ -20,11 +20,6 @@ export default function SyncPage() {
   const pollRef = useRef<NodeJS.Timeout | null>(null);
   const [healthRefresh, setHealthRefresh] = useState(0);
 
-  useEffect(() => {
-    const handler = () => setBusinessFilterState(getBusinessFilter());
-    window.addEventListener("businessFilterChange", handler);
-    return () => window.removeEventListener("businessFilterChange", handler);
-  }, []);
 
   useEffect(() => {
     fetch("/api/profiles").then((r) => r.json()).then((data) => {
@@ -199,7 +194,7 @@ export default function SyncPage() {
           </div>
         )}
 
-        <div className="mt-6"><HealthPanel refreshKey={healthRefresh} /></div>
+        <div className="mt-6"><HealthPanel refreshKey={healthRefresh} onlyUserId={businessFilter === "all" ? null : businessFilter} /></div>
       </div>
     </main>
   );

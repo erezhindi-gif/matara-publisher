@@ -22,7 +22,7 @@ export async function GET() {
     });
     let report: { summary?: string; steps?: { name: string; ok: boolean; detail?: string }[]; version?: string } = {};
     try { report = last?.error ? JSON.parse(last.error) : {}; } catch { report = { summary: last?.error || "" }; }
-    out.push({ profileId: p.id, profileName: p.name, checkedAt: last?.updatedAt || null, ok: last ? last.status === "done" : null, summary: report.summary || null, steps: report.steps || [], version: report.version || null });
+    out.push({ profileId: p.id, userId: p.userId, profileName: p.name, checkedAt: last?.updatedAt || null, ok: last ? last.status === "done" : null, summary: report.summary || null, steps: report.steps || [], version: report.version || null });
   }
   return NextResponse.json(out);
 }

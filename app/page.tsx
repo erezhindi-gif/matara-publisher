@@ -7,6 +7,7 @@ import HealthPanel from "@/components/HealthPanel";
 import CampaignCard, { type CampaignCardData } from "@/components/CampaignCard";
 import { extensionStatus } from "@/lib/extensionStatus";
 import { profileColorMap } from "@/lib/profileColors";
+import { useProfileFilter } from "@/lib/useProfileFilter";
 
 type Posting = { startHour: number; endHour: number; minGapMin: number; maxGapMin: number };
 type ProfileRow = {
@@ -58,8 +59,9 @@ function Ring({ value, max, color, size = 104 }: { value: number; max: number; c
 
 export default function Home() {
   const { data: session } = useSession();
-  const [profiles, setProfiles] = useState<ProfileRow[]>([]);
-  const [campaigns, setCampaigns] = useState<CampaignLite[]>([]);
+  const [allProfiles, setProfiles] = useState<ProfileRow[]>([]);
+  const [allCampaigns, setCampaigns] = useState<CampaignLite[]>([]);
+  const pick = useProfileFilter();
   const [loaded, setLoaded] = useState(false);
   const [loadedAt, setLoadedAt] = useState(0); // זמן הטעינה - לא Date.now() בזמן ציור
 
@@ -79,6 +81,12 @@ export default function Home() {
     return () => clearInterval(t);
   }, []);
 
+  const isAdmin = (session?.user as { role?: string })?.role === "admin";
+  // אדמין שבחר פרופיל בבורר "מציג את" - רואה רק אותו (כותרת, כרטיסים, קמפיינים אחרונים).
+  // משתמש רגיל ממילא מקבל מהשרת רק את שלו.
+  const picked = isAdmin && pick !== "all" ? pick : null;
+  const profiles = picked ? allProfiles.filter((p) => (p.userId || p.id) === picked) : allProfiles;
+  const campaigns = picked ? allCampaigns.filter((c) => c.userId === picked) : allCampaigns;
   const today = new Date().toDateString();
   const weekAgo = loadedAt - 7 * 86400000;
   const posts = campaigns.flatMap((c) => c.posts || []);
@@ -95,8 +103,7 @@ export default function Home() {
   const activeCampaigns = campaigns.filter((c) => (c.posts || []).some((p) => p.status === "pending" || p.status === "running") && !QUEUE_PAUSED.includes(c.status)).length;
   const pendingApproval = campaigns.filter((c) => c.status === "pending_approval").length;
   const recent = [...campaigns].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 3);
-  const colors = profileColorMap(profiles.map((p) => p.userId || p.id));
-  const isAdmin = (session?.user as { role?: string })?.role === "admin";
+  const colors = profileColorMap(allProfiles.map((p) => p.userId || p.id));
   const firstName = (session?.user?.name || "").trim().split(/\s+/)[0];
 
   const kpis = [
@@ -128,7 +135,7 @@ export default function Home() {
         </div>
       </div>
 
-      <HealthPanel compact />
+      <HealthPanel compact onlyUserId={picked} />
 
       {pendingApproval > 0 && (
         <Link href="/campaigns" className="flex items-center gap-3 bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-5 hover:bg-amber-100 transition-colors">
@@ -192,7 +199,7 @@ export default function Home() {
             {recent.map((c) => (
               <CampaignCard key={c.id} c={c}
                 color={c.userId ? colors[c.userId] : undefined}
-                ownerName={isAdmin && c.userId ? profiles.find((p) => p.userId === c.userId)?.name : undefined} />
+                ownerName={isAdmin && !picked && c.userId ? allProfiles.find((p) => p.userId === c.userId)?.name : undefined} />
             ))}
           </div>
         </>

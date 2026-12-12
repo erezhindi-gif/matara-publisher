@@ -4,6 +4,7 @@ import { getProfileWithRollingReset } from "@/lib/profileLimit";
 import { NextRequest, NextResponse } from "next/server";
 import { extensionPulse } from "@/lib/extensionPulse";
 import { parsePosting, secondsUntilWindow, randomGapMs } from "@/lib/postingWindow";
+import { isWhatsappUrl, shortWaLink } from "@/lib/waShort";
 
 export async function GET(req: NextRequest) {
   const token = extToken(req);
@@ -106,6 +107,19 @@ export async function GET(req: NextRequest) {
     }
     return claimed;
   });
+
+  // קישור וואטסאפ מקוצר (אם הופעל לפרופיל): התוסף מדביק את whatsappLink כמו שהוא,
+  // ולכן מספיק להחליף אותו כאן - בלי עדכון לתוסף.
+  if (posting.shortWaLink) {
+    // הכתובת שהתוסף פנה אליה (matara-publisher.vercel.app) - זו גם הכתובת שתופיע בפוסט
+    const origin = req.nextUrl.origin;
+    for (const p of posts) {
+      if (p.campaign.whatsappLink && isWhatsappUrl(p.campaign.whatsappLink)) {
+        p.campaign.whatsappLink = shortWaLink(origin, p.campaignId);
+        p.campaign.whatsappMessage = null;
+      }
+    }
+  }
 
   return reply(posts);
 }

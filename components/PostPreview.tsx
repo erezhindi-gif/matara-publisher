@@ -41,8 +41,10 @@ export function IPhoneFrame({ children }: { children: React.ReactNode }) {
 }
 
 export function PostPreview({
-  profileName, content, whatsappLink, whatsappMessage, emailLink, images, backgroundIndex,
+  profileName, content, whatsappLink, whatsappMessage, emailLink, images, backgroundIndex, shortWa,
 }: {
+  // קישור וואטסאפ מקוצר מופעל לפרופיל: זה מה שיופיע בפוסט במקום הקישור הארוך
+  shortWa?: string | null;
   profileName?: string | null;
   content: string;
   whatsappLink?: string | null;
@@ -51,7 +53,9 @@ export function PostPreview({
   images: string[];
   backgroundIndex?: number | null;
 }) {
-  const text = buildPostText({ content, whatsappLink, whatsappMessage, emailLink });
+  const text = buildPostText(shortWa && whatsappLink
+    ? { content, whatsappLink: shortWa, whatsappMessage: null, emailLink }
+    : { content, whatsappLink, whatsappMessage, emailLink });
   const name = profileName || "הפרופיל שלך";
   return (
     <div>

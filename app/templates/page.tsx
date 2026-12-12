@@ -3,7 +3,7 @@
 import { formatMembers } from "@/components/MemberCount";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { getBusinessFilter } from "@/lib/businessFilter";
+import { useProfileFilter } from "@/lib/useProfileFilter";
 
 type Template = {
   id: string;
@@ -21,15 +21,9 @@ export default function TemplatesPage() {
   const [newName, setNewName] = useState("");
   const [newBusiness, setNewBusiness] = useState("");
   const [saving, setSaving] = useState(false);
-  const [businessFilter, setBusinessFilterState] = useState(() => getBusinessFilter());
+  const businessFilter = useProfileFilter();
   const [deleting, setDeleting] = useState<string | null>(null);
 
-  useEffect(() => {
-    setBusinessFilterState(getBusinessFilter());
-    const handler = () => setBusinessFilterState(getBusinessFilter());
-    window.addEventListener("businessFilterChange", handler);
-    return () => window.removeEventListener("businessFilterChange", handler);
-  }, []);
 
   useEffect(() => { fetchTemplates(); }, []);
 

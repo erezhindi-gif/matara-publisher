@@ -58,6 +58,10 @@ export default function Sidebar() {
 
   useEffect(() => {
     // רשימת הפרופילים נטענת רק לאדמין - משתמש רגיל לא מקבל אותה בכלל
+    // משתמש רגיל: בחירה שנשארה בדפדפן מאדמין (מחשב משותף) לא תסתיר לו את הנתונים שלו
+    if (session?.user && (session.user as { role?: string }).role !== "admin" && getBusinessFilter() !== "all") {
+      setBusinessFilter("all");
+    }
     if ((session?.user as { role?: string })?.role === "admin") {
       fetch("/api/profiles").then((r) => r.json()).then((data) => {
         if (Array.isArray(data)) {

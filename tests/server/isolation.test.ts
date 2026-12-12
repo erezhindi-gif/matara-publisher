@@ -172,6 +172,27 @@ describe("דשבורד: משתמש רגיל לא יכול להעביר קמפי�
     expect(res.status).toBe(404);
   });
 
+  it("A לא יכול למחוק קמפיין של B - והקמפיין והפוסטים של B נשארים", async () => {
+    loginAs(A.sessionUser);
+    const res = await campaignById.DELETE(req(`/api/campaigns/${B.campaign.id}`, { method: "DELETE" }), params(B.campaign.id));
+    expect(res.status).toBe(404);
+    expect(await prisma.campaign.findUnique({ where: { id: B.campaign.id } })).not.toBeNull();
+    expect(await prisma.post.count({ where: { campaignId: B.campaign.id } })).toBe(1);
+  });
+
+  it("מחיקת קמפיין פעיל עוצרת אותו: הפוסט הממתין כבר לא נשלח לתוסף", async () => {
+    loginAs(A.sessionUser);
+    const res = await campaignById.DELETE(req(`/api/campaigns/${A.campaign.id}`, { method: "DELETE" }), params(A.campaign.id));
+    expect(res.status).toBe(200);
+    expect(await prisma.campaign.findUnique({ where: { id: A.campaign.id } })).toBeNull();
+    expect(await prisma.post.count({ where: { campaignId: A.campaign.id } })).toBe(0);
+    const ja = await (await jobs.GET(req(A.ext("/api/extension/jobs")))).json();
+    expect(ja.posts).toEqual([]);
+    // ושל B ממשיך כרגיל
+    const jb = await (await jobs.GET(req(B.ext("/api/extension/jobs")))).json();
+    expect(jb.posts.map((p: { id: string }) => p.id)).toEqual([B.post.id]);
+  });
+
   it("משתמש רגיל לא יכול ליצור קמפיין עם תבנית של פרופיל אחר", async () => {
     loginAs(A.sessionUser);
     const res = await campaigns.POST(req("/api/campaigns", { method: "POST", body: {

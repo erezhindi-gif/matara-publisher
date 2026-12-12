@@ -22,12 +22,18 @@ const DEFAULT_COLOR: ProfileColor = { dot: "#6366f1", soft: "#e0e7ff", text: "#4
 
 // כרטיס קמפיין אחד - משותף לדף הקמפיינים ולמסך הבית, כדי שיראו אותו דבר בשני המקומות.
 // color/ownerName מגיעים רק לאדמין (משתמש רגיל רואה רק את הקמפיינים שלו, בלי שם פרופיל).
-export default function CampaignCard({ c, color, ownerName, onImage }: {
+// selected/onToggle/onDelete/isNew - רק בדף הקמפיינים (בחירה מרובה ומחיקה).
+export default function CampaignCard({ c, color, ownerName, onImage, selected, onToggle, onDelete, isNew }: {
   c: CampaignCardData;
   color?: ProfileColor;
   ownerName?: string;
   onImage?: (url: string) => void;
+  selected?: boolean;
+  onToggle?: () => void;
+  onDelete?: () => void;
+  isNew?: boolean;
 }) {
+  const stop = (e: React.MouseEvent, fn?: () => void) => { e.preventDefault(); e.stopPropagation(); fn?.(); };
   const col = color || DEFAULT_COLOR;
   const info = liveInfo(c);
   const cnt = (s: string) => c.posts.filter((p) => p.status === s).length;
@@ -46,7 +52,7 @@ export default function CampaignCard({ c, color, ownerName, onImage }: {
     <Link
       href={`/campaigns/${c.id}`}
       data-testid="campaign-card"
-      className="group bg-white rounded-2xl overflow-hidden shadow-[0_8px_24px_-14px_rgba(15,23,42,0.25)] hover:shadow-[0_14px_30px_-12px_rgba(79,70,229,0.35)] hover:-translate-y-0.5 transition-all flex flex-col"
+      className={`group bg-white rounded-2xl overflow-hidden ${selected ? "ring-2 ring-indigo-500" : ""} shadow-[0_8px_24px_-14px_rgba(15,23,42,0.25)] hover:shadow-[0_14px_30px_-12px_rgba(79,70,229,0.35)] hover:-translate-y-0.5 transition-all flex flex-col`}
     >
       {/* ראש הכרטיס: התמונה של הקמפיין, ואם אין - גרדיאנט בצבע הפרופיל */}
       <div className="relative h-24" style={image ? undefined : { background: `linear-gradient(135deg, ${col.soft}, ${col.dot})` }}>
@@ -65,6 +71,23 @@ export default function CampaignCard({ c, color, ownerName, onImage }: {
         <span className={`absolute top-2.5 right-2.5 text-[11px] font-bold px-2.5 py-1 rounded-full shadow-sm ${info.bg} ${info.color}`}>
           {info.label}
         </span>
+        {isNew && (
+          <span data-testid="badge-new" className="absolute top-2.5 left-12 text-[11px] font-extrabold px-2 py-1 rounded-full bg-pink-500 text-white shadow-sm">חדש</span>
+        )}
+        {onToggle && (
+          <button type="button" role="checkbox" aria-checked={!!selected} aria-label="בחירה למחיקה" data-testid="card-select"
+            onClick={(e) => stop(e, onToggle)}
+            className={`absolute top-2 left-2 w-8 h-8 rounded-lg grid place-items-center shadow-sm border-2 text-sm font-bold ${selected ? "bg-indigo-600 border-indigo-600 text-white" : "bg-white/95 border-slate-300 text-transparent hover:border-indigo-400"}`}>
+            ✓
+          </button>
+        )}
+        {onDelete && (
+          <button type="button" title="מחיקת הקמפיין" aria-label="מחיקת הקמפיין" data-testid="card-delete"
+            onClick={(e) => stop(e, onDelete)}
+            className="absolute bottom-2 left-2 w-8 h-8 rounded-lg grid place-items-center bg-white/95 shadow-sm text-slate-500 hover:text-red-600 hover:bg-red-50">
+            🗑
+          </button>
+        )}
         {ownerName && (
           <span className="absolute bottom-2.5 right-2.5 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-white shadow-sm max-w-[70%] truncate" style={{ color: col.text }}>
             {ownerName}

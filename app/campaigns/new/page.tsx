@@ -4,6 +4,7 @@ import MemberCount from "@/components/MemberCount";
 import { useState, useEffect, useMemo, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
+import { useProfileFilter } from "@/lib/useProfileFilter";
 import { getBusinessFilter } from "@/lib/businessFilter";
 import { pickOwnerProfile, waLinkFromPhone } from "@/lib/ownerProfile";
 import { IPhoneFrame, PostPreview } from "@/components/PostPreview";
@@ -318,7 +319,7 @@ function ScheduleStep({
       <div className="lg:sticky lg:top-8 lg:self-start">
         <div className="text-sm text-slate-500 mb-3 font-medium text-center">תצוגה מקדימה</div>
         <IPhoneFrame>
-          <PostPreview profileName={profileName} content={form.content} whatsappLink={form.whatsappLink} whatsappMessage={form.whatsappMessage} emailLink={form.emailLink} images={imagePreviews} backgroundIndex={backgroundIndex} />
+          <PostPreview profileName={profileName} content={form.content} whatsappLink={form.whatsappLink} whatsappMessage={form.whatsappMessage} emailLink={form.emailLink} shortWa={ownerProfile?.posting?.shortWaLink ? SHORT_WA_SAMPLE : null} images={imagePreviews} backgroundIndex={backgroundIndex} />
         </IPhoneFrame>
       </div>
     </div>
@@ -327,6 +328,9 @@ function ScheduleStep({
 
 // הלוח שולח לכאן ?date=YYYY-MM-DD. קוראים את זה עם useSearchParams בתוך Suspense,
 // כי state שמאותחל מ-window בצד השרת נשאר ריק גם אחרי hydration.
+// בתצוגה המקדימה: הקישור האמיתי מקבל את מזהה הקמפיין רק אחרי השמירה
+const SHORT_WA_SAMPLE = "https://matara-publisher.vercel.app/w/…";
+
 export default function NewCampaignPage() {
   return (
     <Suspense fallback={null}>
@@ -350,7 +354,7 @@ function NewCampaignForm({ linkDate }: { linkDate: string | null }) {
   const [aiLoading, setAiLoading] = useState(false);
   const [contactLinks, setContactLinks] = useState<ContactLink[]>([]);
   const [profileOptions, setProfileOptions] = useState<ProfileOption[]>([]);
-  const sidebarFilter = getBusinessFilter(); // userId של הפרופיל הנבחר בסיידבר, או "all"
+  const sidebarFilter = useProfileFilter(); // userId של הפרופיל הנבחר בסיידבר, או "all"
   // אדמין בלי פרופיל בסרגל בוחר בטופס בשם איזה פרופיל הקמפיין יוצא (userId). קודם הבחירה
   // שינתה רק את העסק: הקמפיין שויך לאדמין, והוצגו תבניות של כל הפרופילים - כך שהתוסף
   // של האדמין ניסה לפרסם לקבוצות של פרופיל אחר.
@@ -369,8 +373,10 @@ function NewCampaignForm({ linkDate }: { linkDate: string | null }) {
       if (Array.isArray(data)) {
         setProfileOptions(data);
         // אם יש פרופיל נבחר בסיידבר, הגדר את businessId שלו
-        if (sidebarFilter !== "all") {
-          const selected = data.find((p: ProfileOption) => (p.userId || p.id) === sidebarFilter);
+        // קוראים ישירות מ-localStorage: בריצה הראשונה אחרי hydration ה-hook עוד מחזיר "all"
+        const picked = getBusinessFilter();
+        if (picked !== "all") {
+          const selected = data.find((p: ProfileOption) => (p.userId || p.id) === picked);
           if (selected) setForm((f) => ({ ...f, businessId: selected.businessId }));
         }
       }
@@ -753,7 +759,7 @@ function NewCampaignForm({ linkDate }: { linkDate: string | null }) {
             <div className="lg:sticky lg:top-8 lg:self-start">
               <div className="text-sm text-gray-500 mb-3 font-medium text-center">תצוגה מקדימה</div>
               <IPhoneFrame>
-                <PostPreview profileName={profileName} content={form.content} whatsappLink={form.whatsappLink} whatsappMessage={form.whatsappMessage} emailLink={form.emailLink} images={imagePreviews} backgroundIndex={backgroundIndex} />
+                <PostPreview profileName={profileName} content={form.content} whatsappLink={form.whatsappLink} whatsappMessage={form.whatsappMessage} emailLink={form.emailLink} shortWa={ownerProfile?.posting?.shortWaLink ? SHORT_WA_SAMPLE : null} images={imagePreviews} backgroundIndex={backgroundIndex} />
               </IPhoneFrame>
             </div>
           </div>

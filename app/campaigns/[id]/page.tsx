@@ -114,7 +114,7 @@ export default function CampaignDetailPage() {
   const [dupMode, setDupMode] = useState<"template" | "groups">("template");
   const [dupContent, setDupContent] = useState("");
   const [dupScheduledAt, setDupScheduledAt] = useState("");
-  const [profiles, setProfiles] = useState<{ userId: string | null; name: string }[]>([]);
+  const [profiles, setProfiles] = useState<{ userId: string | null; name: string; posting?: { shortWaLink?: boolean } }[]>([]);
 
   useEffect(() => {
     fetchCampaign();
@@ -143,6 +143,16 @@ export default function CampaignDetailPage() {
         setLoading(false);
         setEditContent(data.content || "");
         setEditScheduledAt(data.scheduledAt ? toLocalDatetime(data.scheduledAt) : "");
+        // "שכפל" מהחלון המהיר בלוח התזמונים פותח ישר את מסך השכפול (?duplicate=1)
+        if (data?.id && new URLSearchParams(window.location.search).get("duplicate") === "1") {
+          window.history.replaceState(null, "", window.location.pathname);
+          setDupContent(data.content || "");
+          setDupScheduledAt(data.scheduledAt ? toLocalDatetime(data.scheduledAt) : "");
+          setDupTemplates([]);
+          setDupGroupIds([]);
+          setDupMode("template");
+          setMode("duplicate");
+        }
       });
   }
 
@@ -292,6 +302,8 @@ export default function CampaignDetailPage() {
   const businessTemplates = templates.filter((t) => !campaign.userId || t.userId === campaign.userId || !t.userId);
   const allGroups = businessTemplates.flatMap((t) => t.groups).filter((g, i, arr) => arr.findIndex((x) => x.fbGroupId === g.fbGroupId) === i);
   const ownerName = profiles.find((p) => p.userId && p.userId === campaign.userId)?.name;
+  const ownerShortWa = profiles.find((p) => p.userId && p.userId === campaign.userId)?.posting?.shortWaLink
+    ? `https://matara-publisher.vercel.app/w/${campaign.id}` : null;
 
   return (
     <main className="min-h-screen text-slate-900 px-4 md:px-8 pt-2 md:pt-8 pb-8" dir="rtl">
@@ -321,7 +333,7 @@ export default function CampaignDetailPage() {
 
             <div className="mb-5">
               <div className="text-sm text-gray-500 mb-2">איך הפוסט ייראה בקבוצה</div>
-              <PostPreview profileName={ownerName} content={campaign.content} whatsappLink={campaign.whatsappLink} whatsappMessage={campaign.whatsappMessage} emailLink={campaign.emailLink} images={campaign.imageUrls || []} backgroundIndex={campaign.backgroundIndex} />
+              <PostPreview profileName={ownerName} content={campaign.content} whatsappLink={campaign.whatsappLink} whatsappMessage={campaign.whatsappMessage} shortWa={ownerShortWa} emailLink={campaign.emailLink} images={campaign.imageUrls || []} backgroundIndex={campaign.backgroundIndex} />
             </div>
 
             {campaign.scheduledAt && (
@@ -457,7 +469,7 @@ export default function CampaignDetailPage() {
               )}
               <div className="mt-4">
                 <div className="text-xs text-gray-500 mb-2">תצוגה מקדימה</div>
-                <PostPreview profileName={ownerName} content={editContent} whatsappLink={campaign.whatsappLink} whatsappMessage={campaign.whatsappMessage} emailLink={campaign.emailLink} images={[...keepImageUrls, ...editImagePreviews]} backgroundIndex={campaign.backgroundIndex} />
+                <PostPreview profileName={ownerName} content={editContent} whatsappLink={campaign.whatsappLink} whatsappMessage={campaign.whatsappMessage} shortWa={ownerShortWa} emailLink={campaign.emailLink} images={[...keepImageUrls, ...editImagePreviews]} backgroundIndex={campaign.backgroundIndex} />
               </div>
             </div>
 
@@ -596,7 +608,7 @@ export default function CampaignDetailPage() {
               />
               <div className="mt-4">
                 <div className="text-xs text-gray-500 mb-2">תצוגה מקדימה של העותק</div>
-                <PostPreview profileName={ownerName} content={dupContent} whatsappLink={campaign.whatsappLink} whatsappMessage={campaign.whatsappMessage} emailLink={campaign.emailLink} images={campaign.imageUrls || []} backgroundIndex={campaign.backgroundIndex} />
+                <PostPreview profileName={ownerName} content={dupContent} whatsappLink={campaign.whatsappLink} whatsappMessage={campaign.whatsappMessage} shortWa={ownerShortWa} emailLink={campaign.emailLink} images={campaign.imageUrls || []} backgroundIndex={campaign.backgroundIndex} />
               </div>
             </div>
 

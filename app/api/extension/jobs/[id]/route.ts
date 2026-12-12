@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { validateApiToken, extToken, extDeviceId } from "@/lib/apiToken";
 import { incrementPostsToday } from "@/lib/profileLimit";
+import { maybeAlertFailure, ALERT_STATUSES } from "@/lib/failureAlert";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -15,7 +16,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   // בעלות: פוסט מתעדכן רק ע"י התוסף של בעל הקמפיין. בלי זה, טוקן של פרופיל
   // אחד יכול היה לסמן "פורסם" פוסט של פרופיל אחר (ולהעלות לעצמו את המכסה).
   // 404 ולא 403 - לא מאשרים שהפוסט קיים.
-  const owned = await prisma.post.findFirst({ where: { id, campaign: { userId: user.id } }, select: { id: true, fbGroupId: true, campaign: { select: { businessId: true } } } });
+  const owned = await prisma.post.findFirst({ where: { id, campaign: { userId: user.id } }, select: { id: true, fbGroupId: true, groupName: true, campaign: { select: { id: true, title: true, businessId: true } } } });
   if (!owned) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const { status, error, note, memberCount } = await req.json();
@@ -48,6 +49,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         template: { businessId: owned.campaign.businessId, OR: [{ userId: user.id }, { userId: null }] },
       },
       data: { memberCount },
+    });
+  }
+
+  // התראה על כישלון (כבויה כברירת מחדל - ראה lib/failureAlert.ts). לא זורקת שגיאה.
+  if (ALERT_STATUSES.includes(status)) {
+    const prof = await prisma.profile.findFirst({ where: { userId: user.id }, select: { name: true } });
+    await maybeAlertFailure({
+      userId: user.id, businessId: owned.campaign.businessId, profileName: prof?.name || user.name || "",
+      campaignId: owned.campaign.id, campaignTitle: owned.campaign.title, groupName: owned.groupName,
+      status, error: error || null,
     });
   }
 

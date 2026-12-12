@@ -6,6 +6,7 @@ export type PostingSettings = {
   endHour: number;   // 1-24; endHour < startHour = חוצה חצות (למשל 20 עד 2)
   minGapMin: number; // מרווח מינימלי בין פוסטים, בדקות
   maxGapMin: number;
+  shortWaLink?: boolean; // קישור וואטסאפ מקוצר בפוסטים (lib/waShort.ts), ברירת מחדל כבוי
 };
 
 export const DEFAULT_POSTING: PostingSettings = { startHour: 0, endHour: 24, minGapMin: 3, maxGapMin: 6 };
@@ -21,7 +22,9 @@ export function normalizePosting(raw: Partial<Record<keyof PostingSettings, unkn
   if (endHour === startHour) endHour = 24; // חלון ריק = כל היום (לא "אף פעם")
   const minGapMin = clamp(raw.minGapMin, 2, 120, DEFAULT_POSTING.minGapMin);
   const maxGapMin = Math.max(minGapMin, clamp(raw.maxGapMin, 2, 180, DEFAULT_POSTING.maxGapMin));
-  return { startHour, endHour, minGapMin, maxGapMin };
+  const out: PostingSettings = { startHour, endHour, minGapMin, maxGapMin };
+  if ((raw as { shortWaLink?: unknown }).shortWaLink === true) out.shortWaLink = true;
+  return out;
 }
 
 export function parsePosting(stored: string | null | undefined): PostingSettings {

@@ -3,7 +3,7 @@ import { extensionStatus } from "@/lib/extensionStatus";
 
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
-import { getBusinessFilter } from "@/lib/businessFilter";
+import { useProfileFilter } from "@/lib/useProfileFilter";
 
 type Profile = {
   id: string;
@@ -20,7 +20,7 @@ type Profile = {
   posting?: Posting;
 };
 
-type Posting = { startHour: number; endHour: number; minGapMin: number; maxGapMin: number };
+type Posting = { startHour: number; endHour: number; minGapMin: number; maxGapMin: number; shortWaLink?: boolean };
 const DEFAULT_POSTING: Posting = { startHour: 0, endHour: 24, minGapMin: 3, maxGapMin: 6 };
 const hourLabel = (h: number) => `${String(h % 24).padStart(2, "0")}:00`;
 function postingText(p?: Posting): string {
@@ -41,19 +41,13 @@ export default function ProfilesPage() {
   const [showNew, setShowNew] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ name: "", fbUsername: "", edgeProfile: "Default", businessId: userBusinessId, businessName: "", dailyLimit: 150, whatsappPhone: "", workerEmail: "", workerPassword: "" });
-  const [businessFilter, setBusinessFilterState] = useState(() => getBusinessFilter());
+  const businessFilter = useProfileFilter();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({ name: "", fbUsername: "", dailyLimit: 150, whatsappPhone: "", posting: DEFAULT_POSTING });
   const [newPassword, setNewPassword] = useState("");
   const [businesses, setBusinesses] = useState<{ id: string; name: string }[]>([]);
   const [createError, setCreateError] = useState<string | null>(null);
 
-  useEffect(() => {
-    setBusinessFilterState(getBusinessFilter());
-    const handler = () => setBusinessFilterState(getBusinessFilter());
-    window.addEventListener("businessFilterChange", handler);
-    return () => window.removeEventListener("businessFilterChange", handler);
-  }, []);
 
   useEffect(() => {
     fetchProfiles();
@@ -305,6 +299,13 @@ export default function ProfilesPage() {
                   <div>
                     <label className="block text-xs text-gray-500 mb-1">📱 מספר וואטסאפ (לקישור בפוסטים)</label>
                     <input className="w-full border border-gray-300 rounded-xl p-2.5 text-sm" placeholder="0500000000" dir="ltr" value={editForm.whatsappPhone} onChange={e => setEditForm({...editForm, whatsappPhone: e.target.value})} />
+                    <label className="flex items-start gap-2 mt-2 text-sm text-gray-700 cursor-pointer">
+                      <input type="checkbox" className="mt-1" data-testid="short-wa" checked={!!editForm.posting.shortWaLink}
+                        onChange={e => setEditForm({...editForm, posting: {...editForm.posting, shortWaLink: e.target.checked}})} />
+                      <span>קישור וואטסאפ מקוצר בפוסטים
+                        <span className="block text-xs text-gray-400">במקום קישור ארוך עם ההודעה המקודדת, יופיע קישור קצר של המערכת שמעביר לוואטסאפ. חל על פוסטים שיוצאים מעכשיו.</span>
+                      </span>
+                    </label>
                   </div>
                   {isAdmin && (
                     <div>

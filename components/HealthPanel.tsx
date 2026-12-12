@@ -5,12 +5,14 @@ import { useEffect, useState } from "react";
 // תוצאת בדיקת התקינות האחרונה של התוסף לכל פרופיל (ראה healthCheck בתוסף).
 // "compact" = רק אזהרה אדומה כשמשהו נכשל (לדף הבית); אחרת - רשימה מלאה (לדף הסנכרון).
 export type HealthRow = {
-  profileId: string; profileName: string; checkedAt: string | null; ok: boolean | null;
+  profileId: string; userId?: string | null; profileName: string; checkedAt: string | null; ok: boolean | null;
   summary: string | null; steps: { name: string; ok: boolean; detail?: string }[]; version: string | null;
 };
 
-export default function HealthPanel({ compact = false, refreshKey = 0 }: { compact?: boolean; refreshKey?: number }) {
-  const [rows, setRows] = useState<HealthRow[]>([]);
+// onlyUserId: כשאדמין בחר פרופיל בבורר - להציג רק אותו
+export default function HealthPanel({ compact = false, refreshKey = 0, onlyUserId = null }: { compact?: boolean; refreshKey?: number; onlyUserId?: string | null }) {
+  const [allRows, setRows] = useState<HealthRow[]>([]);
+  const rows = onlyUserId ? allRows.filter((r) => r.userId === onlyUserId || r.profileId === onlyUserId) : allRows;
   useEffect(() => {
     fetch("/api/health").then((r) => r.json()).then((d) => setRows(Array.isArray(d) ? d : [])).catch(() => {});
   }, [refreshKey]);

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { getBusinessFilter } from "@/lib/businessFilter";
+import { useProfileFilter } from "@/lib/useProfileFilter";
 
 type ContactLink = {
   id: string;
@@ -20,7 +20,7 @@ export default function SettingsPage() {
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [loading, setLoading] = useState(true);
   const [showNew, setShowNew] = useState(false);
-  const [businessFilter, setBusinessFilterState] = useState(() => getBusinessFilter());
+  const businessFilter = useProfileFilter();
   const [form, setForm] = useState({ label: "", type: "whatsapp", value: "", businessId: "", isDefault: false });
   const [saving, setSaving] = useState(false);
   const [apiToken, setApiToken] = useState<string | null>(null);
@@ -34,11 +34,6 @@ export default function SettingsPage() {
     setTimeout(() => setLinkCopied(false), 2000);
   }
 
-  useEffect(() => {
-    const handler = () => setBusinessFilterState(getBusinessFilter());
-    window.addEventListener("businessFilterChange", handler);
-    return () => window.removeEventListener("businessFilterChange", handler);
-  }, []);
 
   useEffect(() => {
     fetch("/api/extension/token").then((r) => r.json()).then((d) => {
