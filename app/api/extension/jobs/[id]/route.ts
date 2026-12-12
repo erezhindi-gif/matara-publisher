@@ -12,6 +12,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if ("error" in auth) return auth.error;
   const user = auth.user;
 
+  // בעלות: פוסט מתעדכן רק ע"י התוסף של בעל הקמפיין. בלי זה, טוקן של פרופיל
+  // אחד יכול היה לסמן "פורסם" פוסט של פרופיל אחר (ולהעלות לעצמו את המכסה).
+  // 404 ולא 403 - לא מאשרים שהפוסט קיים.
+  const owned = await prisma.post.findFirst({ where: { id, campaign: { userId: user.id } }, select: { id: true } });
+  if (!owned) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
   const { status, error, note } = await req.json();
 
   // note בלבד - שמור ב-error field לצורך דיאגנוסטיקה, ללא שינוי סטטוס
