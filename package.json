@@ -6,7 +6,10 @@
     "dev": "next dev",
     "build": "prisma generate && next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "vitest run",
+    "test:server": "vitest run tests/server",
+    "test:extension": "vitest run tests/extension"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.105.0",
@@ -29,6 +32,7 @@
     "eslint-config-next": "16.2.9",
     "prisma": "^5.22.0",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^3.2.7"
   }
 }
