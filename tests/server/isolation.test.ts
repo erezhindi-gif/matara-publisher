@@ -178,3 +178,26 @@ describe("קישורי וואטסאפ/מייל (הגדרות) - כל עסק רו
     expect(await prisma.contactLink.count({ where: { id: lb.id } })).toBe(1);
   });
 });
+
+describe("אדמין: קמפיין מתפרסם רק לקבוצות של בעל הקמפיין", () => {
+  it("אדמין בלי פרופיל נבחר שולח תבנית של B - לא נכנסת לקמפיין שלו", async () => {
+    const admin = await makeProfile("admin", { role: "admin" });
+    loginAs(admin.sessionUser);
+    const res = await campaigns.POST(req("/api/campaigns", { method: "POST", body: {
+      businessId: admin.profile.businessId, title: "t", content: "c", templateIds: [B.template.id, admin.template.id] } }));
+    const c = await res.json();
+    expect(c.userId).toBe(admin.user.id);
+    const posts = await prisma.post.findMany({ where: { campaignId: c.id } });
+    expect(posts.map((p) => p.fbGroupId)).toEqual([admin.group.fbGroupId]);
+  });
+
+  it("אדמין יוצר עבור A עם תבנית של B - רק הקבוצות של A", async () => {
+    const admin = await makeProfile("admin", { role: "admin" });
+    loginAs(admin.sessionUser);
+    const res = await campaigns.POST(req("/api/campaigns", { method: "POST", body: {
+      businessId: A.profile.businessId, title: "t", content: "c", templateIds: [B.template.id, A.template.id], ownerUserId: A.user.id } }));
+    const c = await res.json();
+    const posts = await prisma.post.findMany({ where: { campaignId: c.id } });
+    expect(posts.map((p) => p.fbGroupId)).toEqual([A.group.fbGroupId]);
+  });
+});

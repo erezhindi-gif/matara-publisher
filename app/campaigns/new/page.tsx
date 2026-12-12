@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { getBusinessFilter } from "@/lib/businessFilter";
@@ -479,13 +479,17 @@ export default function NewCampaignPage() {
   const [loading, setLoading] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [contactLinks, setContactLinks] = useState<ContactLink[]>([]);
-  const [templates, setTemplates] = useState<Template[]>([]);
   const [profileOptions, setProfileOptions] = useState<ProfileOption[]>([]);
   const sidebarFilter = getBusinessFilter(); // userId של הפרופיל הנבחר בסיידבר, או "all"
+  // אדמין בלי פרופיל בסרגל בוחר בטופס בשם איזה פרופיל הקמפיין יוצא (userId). קודם הבחירה
+  // שינתה רק את העסק: הקמפיין שויך לאדמין, והוצגו תבניות של כל הפרופילים - כך שהתוסף
+  // של האדמין ניסה לפרסם לקבוצות של פרופיל אחר.
+  const [chosenOwner, setChosenOwner] = useState<string>("");
+  type RawTemplate = Template & { userId: string | null; groups: { id: string; fbGroupId: string; name: string; memberCount: number | null }[] };
+  const [rawTemplates, setRawTemplates] = useState<RawTemplate[]>([]);
   const [selectedTemplates, setSelectedTemplates] = useState<string[]>([]);
   const [templateMode, setTemplateMode] = useState<"template" | "groups">("template");
   const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([]);
-  const [allGroups, setAllGroups] = useState<{ id: string; fbGroupId: string; name: string; memberCount: number | null }[]>([]);
   const [groupSearch, setGroupSearch] = useState("");
   const [backgroundIndex, setBackgroundIndex] = useState<number | null>(null);
 
@@ -501,20 +505,7 @@ export default function NewCampaignPage() {
         }
       }
     });
-    fetch("/api/templates").then((r) => r.json()).then((data) => {
-      const filter = getBusinessFilter();
-      const filtered = filter === "all" ? data : data.filter((t: { userId: string | null }) => t.userId === filter);
-      setTemplates(filtered);
-      // אסוף את כל הקבוצות מהתבניות המסוננות
-      const seen = new Set<string>();
-      const groups: { id: string; fbGroupId: string; name: string; memberCount: number | null }[] = [];
-      for (const t of filtered) {
-        for (const g of t.groups as { id: string; fbGroupId: string; name: string; memberCount: number | null }[]) {
-          if (!seen.has(g.fbGroupId)) { seen.add(g.fbGroupId); groups.push(g); }
-        }
-      }
-      setAllGroups(groups);
-    });
+    fetch("/api/templates").then((r) => r.json()).then((data) => { if (Array.isArray(data)) setRawTemplates(data); });
     fetch("/api/campaigns").then((r) => r.json()).then((data) => {
       if (Array.isArray(data)) setExistingCampaigns(
         data.filter((c) => c.scheduledAt && ["approved", "publishing", "done"].includes(c.status))
@@ -544,7 +535,28 @@ export default function NewCampaignPage() {
   // הראשון), ועם גיבוי של profileOptions[0] (פרופיל אקראי) כשאין התאמה. עכשיו: הפרופיל
   // של מי שהקמפיין ישויך אליו בפועל - אותו כלל כמו ownerUserId ב-saveCampaign.
   const sessionUserId = (session?.user as { id?: string })?.id;
-  const ownerProfile = pickOwnerProfile(profileOptions, { isAdmin, sidebarFilter, sessionUserId });
+  // ברירת מחדל לאדמין בלי פרופיל בסרגל: הפרופיל שלו עצמו, אחרת הראשון שיש לו משתמש
+  const defaultOwner = (profileOptions.find((p) => p.userId === sessionUserId) || profileOptions.find((p) => p.userId))?.userId || "";
+  const adminPicks = isAdmin && sidebarFilter === "all";
+  const effectiveFilter = sidebarFilter !== "all" ? sidebarFilter : (adminPicks && (chosenOwner || defaultOwner) ? (chosenOwner || defaultOwner) : "all");
+
+  // תבניות וקבוצות: רק של הפרופיל שהקמפיין יוצא בשמו (+ תבניות ישנות בלי בעלים)
+  const templates: Template[] = useMemo(
+    () => effectiveFilter === "all" ? rawTemplates : rawTemplates.filter((t) => t.userId === effectiveFilter || t.userId === null),
+    [rawTemplates, effectiveFilter],
+  );
+  const allGroups = useMemo(() => {
+    const seen = new Set<string>();
+    const groups: { id: string; fbGroupId: string; name: string; memberCount: number | null }[] = [];
+    for (const t of templates as RawTemplate[]) {
+      for (const g of t.groups || []) {
+        if (!seen.has(g.fbGroupId)) { seen.add(g.fbGroupId); groups.push(g); }
+      }
+    }
+    return groups;
+  }, [templates]);
+
+  const ownerProfile = pickOwnerProfile(profileOptions, { isAdmin, sidebarFilter: effectiveFilter, sessionUserId });
   useEffect(() => {
     const fromProfile = waLinkFromPhone(ownerProfile?.whatsappPhone);
     if (fromProfile) {
@@ -649,14 +661,15 @@ export default function NewCampaignPage() {
 
       const scheduledDates = buildScheduledDates();
       // אם אדמין בחר פרופיל ספציפי בסרגל - הקמפיין ישויך לאותו פרופיל
-      const sidebarFilter = getBusinessFilter();
-      const ownerUserId = (isAdmin && sidebarFilter !== "all") ? sidebarFilter : undefined;
+      const ownerUserId = (isAdmin && effectiveFilter !== "all") ? effectiveFilter : undefined;
+      // אדמין שבחר פרופיל בטופס: העסק של הפרופיל הזה (גם כשלא שינה את ברירת המחדל)
+      const campaignBusinessId = adminPicks && ownerProfile ? ownerProfile.businessId : form.businessId;
       for (const scheduledAt of scheduledDates) {
         await fetch("/api/campaigns", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            businessId: form.businessId,
+            businessId: campaignBusinessId,
             title: form.jobTitle,
             content: form.content,
             whatsappLink: form.whatsappLink,
@@ -711,11 +724,19 @@ export default function NewCampaignPage() {
                   <label className="block text-sm text-gray-700 mb-1">פרופיל</label>
                   <select
                     className="w-full bg-white border border-gray-300 rounded-xl p-3 text-gray-900"
-                    value={form.businessId}
-                    onChange={(e) => setForm({ ...form, businessId: e.target.value })}
+                    value={chosenOwner || defaultOwner}
+                    onChange={(e) => {
+                      const p = profileOptions.find((x) => x.userId === e.target.value);
+                      setChosenOwner(e.target.value);
+                      if (p) setForm({ ...form, businessId: p.businessId });
+                      // קבוצות שנבחרו שייכות לפרופיל הקודם
+                      setSelectedTemplates([]);
+                      setSelectedGroupIds([]);
+                    }}
                   >
-                    {profileOptions.map((p) => <option key={p.id} value={p.businessId}>{p.name}</option>)}
+                    {profileOptions.filter((p) => p.userId).map((p) => <option key={p.id} value={p.userId!}>{p.name}</option>)}
                   </select>
+                  <p className="text-xs text-gray-400 mt-1">הקמפיין יתפרסם מהפייסבוק של הפרופיל הזה, רק לקבוצות שלו</p>
                 </div>
               )}
               {isAdmin && sidebarFilter !== "all" && (

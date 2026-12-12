@@ -36,12 +36,17 @@ export async function POST(req: NextRequest) {
   // אחרת אפשר לגרום לפוסט לצאת מחשבון פייסבוק של משתמש אחר
   const userId = (isAdmin && body.ownerUserId) || sessionUserId;
 
-  // משתמש רגיל מפרסם רק לתבניות/קבוצות שלו - אחרת אפשר היה לשלוח templateIds של
-  // פרופיל אחר והתוסף היה מנסה לפרסם לקבוצות שלו. (אדמין בוחר במודע - לא מסונן.)
+  // הקמפיין מתפרסם מהפייסבוק של בעל הקמפיין (userId) - לכן רק לתבניות/קבוצות שלו.
+  // קודם זה נאכף רק על משתמש רגיל; אדמין שלא בחר פרופיל יכול היה לשייך קמפיין לעצמו
+  // עם תבניות של פרופיל אחר - והתוסף של האדמין ניסה לפרסם לקבוצות שהוא לא חבר בהן.
+  // תבניות ישנות בלי בעלים (userId ריק) - מותרות לאדמין בלבד.
   let templateIds: string[] = Array.isArray(body.templateIds) ? body.templateIds : [];
   let groupIds: string[] = Array.isArray(body.groupIds) ? body.groupIds : [];
-  if (!isAdmin) {
-    const own = await prisma.groupTemplate.findMany({ where: { userId: sessionUserId }, select: { id: true } });
+  {
+    const own = await prisma.groupTemplate.findMany({
+      where: isAdmin ? { OR: [{ userId }, { userId: null }] } : { userId },
+      select: { id: true },
+    });
     const ownIds = new Set(own.map((t) => t.id));
     templateIds = templateIds.filter((id) => ownIds.has(id));
     if (groupIds.length > 0) {

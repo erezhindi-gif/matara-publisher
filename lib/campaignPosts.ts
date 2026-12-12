@@ -14,12 +14,16 @@ export async function createPostsForCampaign(campaignId: string) {
     try { return JSON.parse(campaign.templateIds || "[]"); } catch { return []; }
   })();
 
+  // הפוסטים יוצאים מהפייסבוק של בעל הקמפיין - לכן רק קבוצות מהתבניות שלו (או תבניות
+  // ישנות בלי בעלים). כלל אחד כאן מכסה יצירה, אישור, עריכה, קמפיין חוזר וה-API החיצוני.
+  const ownerTemplate = campaign.userId ? { OR: [{ userId: campaign.userId }, { userId: null }] } : undefined;
+
   const groupsFromTemplates = templateIds.length > 0
-    ? await prisma.group.findMany({ where: { templateId: { in: templateIds } } })
+    ? await prisma.group.findMany({ where: { templateId: { in: templateIds }, ...(ownerTemplate ? { template: ownerTemplate } : {}) } })
     : [];
 
   // קבוצות ישירות: קודם מהתבניות של בעל הקמפיין (שם הקבוצה כפי שהוא סנכרן אותה),
-  // ורק מה שלא נמצא שם - מכל תבנית אחרת (אדמין שבחר קבוצה מתבנית של מישהו אחר)
+  // ורק מה שלא נמצא שם - מתבנית ישנה בלי בעלים. לא מתבנית של פרופיל אחר.
   const ownDirect = groupIds.length > 0 && campaign.userId
     ? await prisma.group.findMany({ where: { fbGroupId: { in: groupIds }, template: { userId: campaign.userId } } })
     : [];
@@ -27,7 +31,9 @@ export async function createPostsForCampaign(campaignId: string) {
   const missing = groupIds.filter((id) => !ownIds.has(id));
   const directGroups = [
     ...ownDirect,
-    ...(missing.length > 0 ? await prisma.group.findMany({ where: { fbGroupId: { in: missing } } }) : []),
+    ...(missing.length > 0
+      ? await prisma.group.findMany({ where: { fbGroupId: { in: missing }, ...(campaign.userId ? { template: { userId: null } } : {}) } })
+      : []),
   ];
 
   const allGroups = [...groupsFromTemplates, ...directGroups];
