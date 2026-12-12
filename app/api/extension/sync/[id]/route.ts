@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { validateApiToken } from "@/lib/apiToken";
+import { requireUser, canAccess, notFound } from "@/lib/session";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -10,6 +11,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const auth = await validateApiToken(token, deviceId);
   if ("error" in auth) return auth.error;
   const user = auth.user;
+
+  // בעלות: רק התוסף של בעל המשימה מעדכן אותה. בלי זה, טוקן של פרופיל א'
+  // יכול היה לסמן משימה של פרופיל ב' כגמורה ולשתול קבוצות בתבנית (עם businessId של ב').
+  const job = await prisma.syncJob.findUnique({ where: { id } });
+  if (!job || job.userId !== user.id) return notFound();
 
   const { status, error, groups, groupsFound } = await req.json();
 
@@ -24,9 +30,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   });
 
   if (groups && groups.length > 0) {
-    const job = await prisma.syncJob.findUnique({ where: { id } });
-    if (!job) return NextResponse.json({ ok: true });
-
     // Find or create a template scoped to THIS user (not shared across users)
     let template = await prisma.groupTemplate.findFirst({
       where: { businessId: job.businessId, userId: user.id },
@@ -77,9 +80,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   return NextResponse.json({ ok: true });
 }
 
-export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+// מסך הסנכרון בדשבורד (session) - רק בעל המשימה או אדמין
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const auth = await requireUser();
+  if ("error" in auth) return auth.error;
   const { id } = await params;
   const job = await prisma.syncJob.findUnique({ where: { id } });
-  if (!job) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!job || !canAccess(auth.user, job.userId)) return notFound();
   return NextResponse.json({ job });
 }
