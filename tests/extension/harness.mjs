@@ -39,6 +39,7 @@ export async function createHarness({ timeScale = 0.15, apiResponses = {}, failA
   });
 
   const harness = { failApi };
+  const dialogs = []; // דיאלוגים נטיביים שנפתחו (beforeunload וכו')
   const tabs = new Map(); // tabId -> { page, cdp }
   let nextTab = 1;
   const debuggerListeners = new Set();
@@ -91,7 +92,10 @@ export async function createHarness({ timeScale = 0.15, apiResponses = {}, failA
         (async () => {
           const t = tabs.get(tabId);
           t.cdp = await context.newCDPSession(t.page);
-          for (const ev of CDP_EVENTS) t.cdp.on(ev, (params) => { for (const l of debuggerListeners) l({ tabId }, ev, params); });
+          for (const ev of CDP_EVENTS) t.cdp.on(ev, (params) => {
+            if (ev === "Page.javascriptDialogOpening") dialogs.push(params.type);
+            for (const l of debuggerListeners) l({ tabId }, ev, params);
+          });
           cb && cb();
         })();
       },
@@ -175,6 +179,7 @@ export async function createHarness({ timeScale = 0.15, apiResponses = {}, failA
 
   return {
     setFailApi(fn) { harness.failApi = fn; },
+    dialogs,
     ext: ctx.__ext,
     ctx,
     recorded,

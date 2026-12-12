@@ -95,10 +95,13 @@ describe("תמונה שלא עולה", () => {
 });
 
 describe("'הצליח' שלא באמת פורסם", () => {
-  it("הקליק לא עשה כלום והחלון נשאר פתוח => failed", async () => {
+  it("הקליק לא עשה כלום והחלון נשאר פתוח => failed, והטאב נסגר למרות 'לעזוב את האתר?'", async () => {
+    const dialogsBefore = h.dialogs.length;
     const r = await run("stuck");
     expect(r.final.status).toBe("failed");
     expect(r.published).toHaveLength(0);
+    expect(h.dialogs.slice(dialogsBefore)).toContain("beforeunload"); // הדיאלוג באמת קפץ...
+    expect(h.openTabs()).toBe(0);                                      // ...ונדחה אוטומטית
   });
 
   it("כפתור פרסום שנפתח רק אחרי השהייה (טעינת תצוגת קישור) - מחכים ולא לוחצים מוקדם", async () => {

@@ -1,0 +1,24 @@
+# בדיקות אוטומטיות בכל push: בידוד בין פרופילים (שרת, מול Postgres זמני) ופרסום
+# מול פייסבוק מדומה (התוסף האמיתי בכרום אמיתי). לא נוגע ב-DB האמיתי ולא בפייסבוק.
+name: tests
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_HOST_AUTH_METHOD: trust, POSTGRES_DB: matara_test }
+        ports: ["54329:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres@localhost:54329/matara_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx prisma generate && npx prisma db push --skip-generate
+      - run: npm i --no-save playwright && npx playwright install --with-deps chromium
+      - run: npx tsc --noEmit
+      - run: npx vitest run
