@@ -1,0 +1,53 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+// תוצאת בדיקת התקינות האחרונה של התוסף לכל פרופיל (ראה healthCheck בתוסף).
+// "compact" = רק אזהרה אדומה כשמשהו נכשל (לדף הבית); אחרת - רשימה מלאה (לדף הסנכרון).
+export type HealthRow = {
+  profileId: string; profileName: string; checkedAt: string | null; ok: boolean | null;
+  summary: string | null; steps: { name: string; ok: boolean; detail?: string }[]; version: string | null;
+};
+
+export default function HealthPanel({ compact = false, refreshKey = 0 }: { compact?: boolean; refreshKey?: number }) {
+  const [rows, setRows] = useState<HealthRow[]>([]);
+  useEffect(() => {
+    fetch("/api/health").then((r) => r.json()).then((d) => setRows(Array.isArray(d) ? d : [])).catch(() => {});
+  }, [refreshKey]);
+
+  const failing = rows.filter((r) => r.ok === false);
+  if (compact) {
+    if (failing.length === 0) return null;
+    return (
+      <div className="bg-red-50 border border-red-300 rounded-2xl p-4 mb-6">
+        <div className="font-semibold text-red-800">⚠️ בדיקת התקינות מצאה שינוי בפייסבוק - פרסום עלול להיכשל</div>
+        {failing.map((r) => (
+          <div key={r.profileId} className="text-sm text-red-700 mt-1">{r.profileName}: {r.summary}</div>
+        ))}
+        <a href="/sync" className="text-sm text-red-800 underline mt-2 inline-block">לפרטים ולבדיקה חוזרת ←</a>
+      </div>
+    );
+  }
+
+  return (
+    <div className="bg-white border border-gray-200 rounded-2xl p-5">
+      <h2 className="font-semibold mb-1">בדיקת תקינות פרסום</h2>
+      <p className="text-xs text-gray-500 mb-3">פעם ביום התוסף פותח קבוצה ובודק שתיבת הכתיבה, שדה התמונה וכפתור הפרסום עדיין במקום. לא מקליד ולא מפרסם כלום.</p>
+      {rows.length === 0 && <div className="text-sm text-gray-500">אין עדיין תוצאות</div>}
+      {rows.map((r) => (
+        <div key={r.profileId} className="border-t border-gray-100 py-2 text-sm">
+          <div className="flex justify-between">
+            <span className="font-medium">{r.profileName}</span>
+            <span className={r.ok === null ? "text-gray-400" : r.ok ? "text-green-700" : "text-red-700"}>
+              {r.ok === null ? "טרם נבדק" : r.ok ? "✓ תקין" : "✗ נמצאה בעיה"}
+              {r.checkedAt && <span className="text-gray-400 mr-2">{new Date(r.checkedAt).toLocaleString("he-IL")}</span>}
+            </span>
+          </div>
+          {r.ok === false && r.steps.filter((s) => !s.ok).map((s, i) => (
+            <div key={i} className="text-red-600 text-xs mt-1">✗ {s.name}{s.detail ? ` - ${s.detail}` : ""}</div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}

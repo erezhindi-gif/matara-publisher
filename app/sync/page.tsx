@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { getBusinessFilter } from "@/lib/businessFilter";
+import HealthPanel from "@/components/HealthPanel";
 
 type Profile = { id: string; name: string; businessId: string; userId: string | null };
 
@@ -17,6 +18,7 @@ export default function SyncPage() {
   const [groupsFound, setGroupsFound] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
   const pollRef = useRef<NodeJS.Timeout | null>(null);
+  const [healthRefresh, setHealthRefresh] = useState(0);
 
   useEffect(() => {
     const handler = () => setBusinessFilterState(getBusinessFilter());
@@ -45,15 +47,21 @@ export default function SyncPage() {
       setJobType(job.type || "sync");
       setGroupCount(job.groupCount);
       setGroupsFound(job.groupsFound || 0);
-      if (job.error) setError(job.error);
+      if (job.error) {
+        // בדיקת תקינות שומרת דו"ח JSON - מציגים רק את הסיכום
+        let msg = job.error;
+        try { if (job.type === "healthcheck") msg = JSON.parse(job.error).summary || msg; } catch {}
+        setError(msg);
+      }
       if (["done", "failed", "cancelled"].includes(job.status)) {
         clearInterval(pollRef.current!);
+        setHealthRefresh((n) => n + 1);
       }
     }, 2000);
     return () => clearInterval(pollRef.current!);
   }, [jobId]);
 
-  async function startSync(type: "sync" | "dedup" = "sync") {
+  async function startSync(type: "sync" | "dedup" | "healthcheck" = "sync") {
     const profile = profiles.find((p) => p.id === selectedProfileId);
     if (!profile) return;
     setError(null);
@@ -131,6 +139,15 @@ export default function SyncPage() {
           {isRunning && jobType === "dedup" ? "מנקה כפילויות..." : "נקה כפילויות (חד פעמי, יכול לקחת עד שעה)"}
         </button>
 
+        {/* בדיקת תקינות - פותח קבוצה ובודק שהכלים לפרסום עדיין במקום, בלי לפרסם */}
+        <button
+          onClick={() => startSync("healthcheck")}
+          disabled={isRunning || !selectedProfileId}
+          className="w-full mt-3 bg-white border border-gray-300 hover:bg-gray-50 disabled:opacity-50 rounded-2xl p-3 font-medium text-gray-700 transition-all"
+        >
+          {isRunning && jobType === "healthcheck" ? "בודק..." : "בדיקת תקינות פרסום (לא מפרסם כלום)"}
+        </button>
+
         {/* סטטוס */}
         {jobStatus && (
           <div className={`mt-6 rounded-2xl p-5 text-center border ${
@@ -142,13 +159,13 @@ export default function SyncPage() {
               <div>
                 <div className="text-2xl mb-2">⏳</div>
                 <div className="font-semibold text-blue-800">ממתין לתוסף...</div>
-                <div className="text-sm text-blue-600 mt-1">התוסף יתחיל תוך 30 שניות</div>
+                <div className="text-sm text-blue-600 mt-1">התוסף יתחיל תוך כמה דקות</div>
               </div>
             )}
             {(jobStatus === "pending" || jobStatus === "running") && (
               <div>
                 <div className="text-2xl mb-2 animate-spin inline-block">⟳</div>
-                <div className="font-semibold text-blue-800">{jobType === "dedup" ? "בודק כפילויות..." : "סורק קבוצות..."}</div>
+                <div className="font-semibold text-blue-800">{jobType === "dedup" ? "בודק כפילויות..." : jobType === "healthcheck" ? "בודק את חלון הפרסום בפייסבוק..." : "סורק קבוצות..."}</div>
                 {groupsFound > 0 && (
                   <div className="text-3xl font-bold text-blue-700 mt-2">{groupsFound}</div>
                 )}
@@ -162,7 +179,7 @@ export default function SyncPage() {
             {jobStatus === "done" && (
               <div>
                 <div className="text-4xl mb-2">✅</div>
-                <div className="font-semibold text-green-800">{jobType === "dedup" ? "ניקוי הכפילויות הושלם!" : "סנכרון הושלם!"}</div>
+                <div className="font-semibold text-green-800">{jobType === "dedup" ? "ניקוי הכפילויות הושלם!" : jobType === "healthcheck" ? "הכול תקין - הפרסום אמור לעבוד" : "סנכרון הושלם!"}</div>
                 {jobType === "sync" && groupCount && <div className="text-green-700 mt-1">{groupCount} קבוצות נוספו למערכת</div>}
                 <Link href="/templates" className="block mt-3 text-blue-600 hover:underline text-sm">
                   צפה בקבוצות ←
@@ -172,13 +189,15 @@ export default function SyncPage() {
             {jobStatus === "failed" && (
               <div>
                 <div className="text-4xl mb-2">❌</div>
-                <div className="font-semibold text-red-800">הסנכרון נכשל</div>
+                <div className="font-semibold text-red-800">{jobType === "healthcheck" ? "בדיקת התקינות מצאה בעיה" : "הסנכרון נכשל"}</div>
                 {error && <div className="text-red-600 text-sm mt-1">{error}</div>}
                 <div className="text-sm text-red-500 mt-2">ודא שהתוסף מותקן ופייסבוק פתוח</div>
               </div>
             )}
           </div>
         )}
+
+        <div className="mt-6"><HealthPanel refreshKey={healthRefresh} /></div>
       </div>
     </main>
   );

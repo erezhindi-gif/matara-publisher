@@ -27,8 +27,11 @@ export async function GET(req: NextRequest) {
 
   // תפוס משימה אטומית
   const job = await prisma.$transaction(async (tx) => {
+    // תוסף ישן לא מכיר "healthcheck" (היה מריץ במקומה סנכרון מלא) - מקבל משימה כזו
+    // רק תוסף שמצהיר שהוא תומך (caps=health, מגרסה 2.60.0)
+    const supportsHealth = (req.nextUrl.searchParams.get("caps") || "").split(",").includes("health");
     const pending = await tx.syncJob.findFirst({
-      where: { userId: user.id, status: "pending" },
+      where: { userId: user.id, status: "pending", ...(supportsHealth ? {} : { type: { not: "healthcheck" } }) },
       orderBy: { createdAt: "asc" },
     });
     if (!pending) return null;
@@ -67,13 +70,15 @@ export async function POST(req: NextRequest) {
     userId = profile.userId;
   }
 
+  const jobType = type === "dedup" ? "dedup" : type === "healthcheck" ? "healthcheck" : "sync";
+  // בדיקת תקינות לא מבטלת סנכרון שרץ (ולהפך) - רק משימה מאותו סוג
   await prisma.syncJob.updateMany({
-    where: { userId, status: { in: ["pending", "running"] } },
+    where: { userId, status: { in: ["pending", "running"] }, type: jobType === "healthcheck" ? "healthcheck" : { not: "healthcheck" } },
     data: { status: "cancelled" },
   });
 
   const job = await prisma.syncJob.create({
-    data: { userId, businessId, status: "pending", type: type === "dedup" ? "dedup" : "sync" },
+    data: { userId, businessId, status: "pending", type: jobType },
   });
 
   return NextResponse.json({ job });

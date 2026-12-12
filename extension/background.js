@@ -140,6 +140,7 @@ async function tick() {
     }
     if (!apiToken) return;
 
+    let hadPosts = idleTicks < 2; // במצב שקט (בלי פוסטים לאחרונה) מותר להריץ בדיקת תקינות
     try {
       // בדוק פוסטים - במצב שקט רק כל IDLE_EVERY_N_TICKS דקות
       const checkJobs = idleTicks < 2 || now - (st.lastJobsAt || 0) >= IDLE_EVERY_N_TICKS * 60000 - 10000;
@@ -147,6 +148,7 @@ async function tick() {
       if (jobsRes && jobsRes.status === 401) { await chrome.storage.local.remove(["apiToken", "userName", "userEmail"]); }
       if (jobsRes && jobsRes.ok) {
         const { posts, user, profile } = await jobsRes.json();
+        hadPosts = !!(posts && posts.length > 0);
         idleTicks = posts && posts.length > 0 ? 0 : idleTicks + 1;
         await chrome.storage.local.set({ idleTicks, lastJobsAt: now });
         if (profile && profile.remaining <= 0) {
@@ -166,11 +168,19 @@ async function tick() {
       // בדוק סנכרון - כל SYNC_EVERY_N_TICKS דקות
       if (now - (st.lastSyncAt || 0) < SYNC_EVERY_N_TICKS * 60000 - 10000) return;
       await chrome.storage.local.set({ lastSyncAt: now });
-      const syncRes = await fetch(`${API_BASE}/api/extension/sync?token=${apiToken}&deviceId=${deviceId || ""}`);
+      const syncRes = await fetch(`${API_BASE}/api/extension/sync?token=${apiToken}&deviceId=${deviceId || ""}&caps=health`);
       if (syncRes.ok) {
         const { job, user: syncUser } = await syncRes.json();
         if (job && job.type === "dedup") await mergeDuplicateGroups(job, apiToken, deviceId, syncUser);
+        else if (job && job.type === "healthcheck") { await chrome.storage.local.set({ lastHealthAt: Date.now() }); await runHealthCheck(apiToken, deviceId, job); }
         else if (job) await syncGroups(job, apiToken, deviceId, syncUser);
+      }
+
+      // בדיקת תקינות יומית - רק כשאין פוסטים בתור (לא מעכבת פרסום)
+      const { lastHealthAt = 0 } = await chrome.storage.local.get("lastHealthAt");
+      if (!hadPosts && Date.now() - lastHealthAt >= HEALTH_EVERY_MS) {
+        await chrome.storage.local.set({ lastHealthAt: Date.now() });
+        await runHealthCheck(apiToken, deviceId, null);
       }
     } catch (err) {
       console.error("שגיאה:", err);
@@ -246,22 +256,7 @@ async function publishPost(post, token, expectedUser) {
     }
 
     // 1. פתח תיבת כתיבה
-    await chrome.scripting.executeScript({
-      target: { tabId },
-      func: () => {
-        const PLACEHOLDERS = ["כאן כותבים", "כתוב משהו", "Write something", "What's on your mind", "מה תרצה לשתף"];
-        let target = Array.from(document.querySelectorAll('[contenteditable]')).find(el => {
-          const ph = el.getAttribute('aria-placeholder') || el.getAttribute('placeholder') || el.textContent || '';
-          return PLACEHOLDERS.some(p => ph.includes(p));
-        });
-        if (!target) {
-          target = Array.from(document.querySelectorAll('[role="button"]')).find(el =>
-            PLACEHOLDERS.some(p => (el.textContent?.trim() || '').includes(p))
-          );
-        }
-        if (target) target.click();
-      },
-    });
+    await chrome.scripting.executeScript({ target: { tabId }, func: pageOpenComposer });
     await sleep(3000);
 
     // בדיקת בטיחות: מי מחובר לפייסבוק בפועל, לעומת מי אמור להיות מחובר.
@@ -786,6 +781,84 @@ async function syncGroups(job, token, deviceId, expectedUser) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// בדיקת תקינות ("קנרית"): מזהה שינוי של פייסבוק *לפני* שקמפיינים נכשלים.
+// פותח עמוד קבוצה שכבר פורסם בה בהצלחה, פותח את חלון יצירת הפוסט ובודק שכל מה
+// שהפרסום נשען עליו עדיין קיים: תיבת כתיבה, שדה תמונה בתוך החלון, כפתור "פרסום".
+// לא מקליד, לא מעלה תמונה, לא לוחץ פרסום - שום דבר לא נשלח לקבוצה.
+// רץ אוטומטית פעם ב-24 שעות כשאין עבודה, או ידנית מכפתור בדף הסנכרון.
+async function healthCheck(groupId, expectedUser) {
+  const steps = [];
+  const step = (name, ok, detail = "") => { steps.push({ name, ok: !!ok, detail }); return !!ok; };
+  let tabId = null;
+  let dialogListener = null;
+  const keepAlive = setInterval(() => { chrome.storage.local.get("deviceId", () => {}); }, 20000);
+  try {
+    if (!step("יש קבוצה לבדיקה", !!groupId)) return finish();
+    const tab = await new Promise((resolve) => chrome.tabs.create({ url: `https://www.facebook.com/groups/${groupId}`, active: true }, resolve));
+    tabId = tab.id;
+    await sleep(7000);
+    await new Promise((resolve) => chrome.debugger.attach({ tabId }, "1.3", resolve));
+    dialogListener = await attachDialogAutoAccept(tabId);
+
+    const wrong = await detectWrongNavUser(tabId, expectedUser);
+    step("חשבון הפייסבוק המחובר", !wrong, wrong ? `צפוי "${expectedUser?.name}" אך זוהה "${wrong}"` : "");
+
+    const opened = (await chrome.scripting.executeScript({ target: { tabId }, func: pageOpenComposer }))?.[0]?.result;
+    if (!step("כפתור 'כאן כותבים' בעמוד הקבוצה", opened, opened ? "" : "לא נמצא - ייתכן שפייסבוק שינתה את הטקסט/המבנה")) return finish();
+
+    let st = {};
+    for (let i = 0; i < 8 && !st.textbox; i++) {
+      await sleep(1000);
+      st = (await chrome.scripting.executeScript({ target: { tabId }, func: pageComposerStructure }))?.[0]?.result || {};
+    }
+    step("חלון יצירת פוסט נפתח", st.dialog);
+    if (!step("תיבת כתיבה בחלון", st.textbox, st.textbox ? "" : "הטקסט לא ייכנס - הפרסום ייכשל")) return finish();
+    step("שדה העלאת תמונה בתוך החלון", st.fileInput, st.fileInput ? "" : "קמפיינים עם תמונה ייכשלו");
+
+    const btn = (await chrome.scripting.executeScript({ target: { tabId }, func: pageFindPostButton, args: [true] }))?.[0]?.result || {};
+    step("כפתור 'פרסום' בתוך החלון", btn.found && btn.inDialog, btn.found ? (btn.inDialog ? "" : "נמצא רק מחוץ לחלון") : `לא נמצא | ${btn.debug || ""}`.slice(0, 300));
+    return finish();
+  } catch (err) {
+    step("הבדיקה רצה עד הסוף", false, err.message);
+    return finish();
+  } finally {
+    clearInterval(keepAlive);
+    if (tabId) {
+      try { await new Promise((resolve) => chrome.debugger.sendCommand({ tabId }, "Page.navigate", { url: "about:blank" }, resolve)); } catch {}
+      await sleep(2000);
+    }
+    detachDialogAutoAccept(dialogListener);
+    if (tabId) { try { await new Promise((resolve) => chrome.debugger.detach({ tabId }, resolve)); } catch {} chrome.tabs.remove(tabId); }
+  }
+  function finish() {
+    const failedSteps = steps.filter((x) => !x.ok);
+    return { ok: failedSteps.length === 0, groupId, version: chrome.runtime.getManifest?.().version || null, steps,
+      summary: failedSteps.length ? failedSteps.map((x) => `✗ ${x.name}${x.detail ? ` - ${x.detail}` : ""}`).join(" | ") : `✓ כל ${steps.length} הבדיקות עברו` };
+  }
+}
+
+// מריץ בדיקת תקינות ומדווח לשרת. job = משימה ידנית מהדשבורד (או null לבדיקה היומית).
+const HEALTH_EVERY_MS = 24 * 60 * 60 * 1000;
+async function runHealthCheck(token, deviceId, job) {
+  const q = `token=${token}&deviceId=${deviceId || ""}`;
+  let info = {};
+  try { const r = await fetch(`${API_BASE}/api/extension/health?${q}`); if (r.ok) info = await r.json(); } catch {}
+  const result = await healthCheck(info.groupId, info.user);
+  const body = { ok: result.ok, summary: result.summary, steps: result.steps, groupId: result.groupId, version: result.version, jobId: job?.id || null };
+  await fetch(`${API_BASE}/api/extension/health?${q}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  }).catch(() => {});
+  if (!result.ok) {
+    chrome.notifications.create({
+      type: "basic", iconUrl: "icon48.png",
+      title: "בדיקת תקינות: משהו השתנה בפייסבוק",
+      message: result.summary.slice(0, 250),
+    });
+  }
+  return result;
+}
+
 // חילוץ מספר חברים מעמוד קבוצה בודד (לא מרשימת "הקבוצות שלי") - אימות שנייה
 // למיזוג כפילויות. תואם "‏55.3K‏‏ חברים בקבוצה" ו-"41.5K members" כאחד.
 // 2026-07-09: הרצה בפועל אצל ארז החזירה 0/20 מיזוגים - innerText כולל תווי
@@ -1033,6 +1106,32 @@ function pageNavIdentity() {
 // השוואת טקסט עמידה לעיצוב של פייסבוק: בלי רווחים, ירידות שורה ותווי כיווניות
 function normalizeForMatch(text) {
   return String(text || "").replace(/[\s\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, "");
+}
+
+// פותח את חלון יצירת הפוסט בעמוד קבוצה (לחיצה על "כאן כותבים..."). מחזיר אם נמצא מה ללחוץ.
+function pageOpenComposer() {
+  const PLACEHOLDERS = ["כאן כותבים", "כתוב משהו", "Write something", "What's on your mind", "מה תרצה לשתף"];
+  let target = Array.from(document.querySelectorAll('[contenteditable]')).find(el => {
+    const ph = el.getAttribute('aria-placeholder') || el.getAttribute('placeholder') || el.textContent || '';
+    return PLACEHOLDERS.some(p => ph.includes(p));
+  });
+  if (!target) {
+    target = Array.from(document.querySelectorAll('[role="button"]')).find(el =>
+      PLACEHOLDERS.some(p => (el.textContent?.trim() || '').includes(p))
+    );
+  }
+  if (target) target.click();
+  return !!target;
+}
+
+// מבנה חלון יצירת הפוסט - לבדיקת התקינות היומית (בלי להקליד ובלי ללחוץ פרסום)
+function pageComposerStructure() {
+  const dialog = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]')).find(d => d.querySelector('[role="textbox"]'));
+  return {
+    dialog: !!dialog,
+    textbox: !!dialog?.querySelector('[role="textbox"][contenteditable="true"]'),
+    fileInput: !!dialog?.querySelector('input[type="file"]'),
+  };
 }
 
 // הודעת "ממתין לאישור מנהל" באזורי הודעות בלבד (alert/dialog/status) - לא בכל הדף,

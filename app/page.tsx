@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useSession } from "next-auth/react";
 import { liveStatus } from "@/lib/liveStatus";
+import HealthPanel from "@/components/HealthPanel";
 
 type Stats = {
   pending: number;
@@ -13,6 +15,7 @@ type Stats = {
 };
 
 export default function Home() {
+  const { data: session } = useSession();
   const [stats, setStats] = useState<Stats>({ pending: 0, approved: 0, publishedToday: 0, totalCampaigns: 0, totalPosts: 0 });
 
   useEffect(() => {
@@ -41,7 +44,8 @@ export default function Home() {
       {/* Header */}
       <div className="flex items-center justify-between mb-8">
         <div>
-          <h1 className="text-2xl font-bold">ברוך הבא, נועה הינדי</h1>
+          {/* היה קבוע "נועה הינדי" - כל פרופיל ראה את השם של נועה */}
+          <h1 className="text-2xl font-bold">ברוך הבא{session?.user?.name ? `, ${session.user.name}` : ""}</h1>
           <p className="text-sm text-gray-500 mt-1">כאן אפשר לנהל את הקמפיינים שלך</p>
         </div>
         <Link
@@ -51,6 +55,8 @@ export default function Home() {
           + יצירת קמפיין חדש
         </Link>
       </div>
+
+      <HealthPanel compact />
 
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
