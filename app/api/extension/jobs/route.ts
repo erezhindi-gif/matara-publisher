@@ -58,6 +58,11 @@ export async function GET(req: NextRequest) {
         campaign: {
           userId: user.id,
           OR: [{ scheduledAt: null }, { scheduledAt: { lte: now } }],
+          // "⏸ השהה קמפיין" בדשבורד משנה רק את Campaign.status - עד עכשיו התוסף
+          // המשיך לקבל את הפוסטים שלו כרגיל, כלומר ההשהיה לא עצרה כלום.
+          // גם קמפיין שבוטל (cancelledAt) או שעדיין לא אושר לא יוצא.
+          status: { notIn: ["paused", "draft", "pending_approval", "rejected"] },
+          cancelledAt: null,
         },
       },
       include: {
