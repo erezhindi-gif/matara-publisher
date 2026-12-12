@@ -120,6 +120,31 @@ describe("'הצליח' שלא באמת פורסם", () => {
   });
 });
 
+describe("פוסט כפול", () => {
+  it("דיווח 'פורסם' נכשל פעמיים ברשת - מנסים שוב עד שמגיע לשרת", async () => {
+    let fails = 2;
+    h.setFailApi((c) => c.body?.status === "published" && fails-- > 0);
+    const r = await run("ok");
+    h.setFailApi(null);
+    expect(r.published).toHaveLength(1);
+    expect(r.final.status).toBe("published");
+  });
+
+  it("אותו פוסט חוזר מהשרת (אחרי שהדיווח אבד) - לא מפרסמים אותו שוב, רק מדווחים", async () => {
+    h.setFailApi((c) => !!c.body?.status); // השרת לא שומע כלום על הסטטוס
+    const post = makePost("ok");
+    const before = h.recorded.length;
+    await h.ext.publishPost(post, "token_noa", USER);
+    h.setFailApi(null);
+    expect(h.recorded.length - before).toBe(1);
+    // 10 דקות אחר כך השרת מחזיר את הפוסט ל-pending ושולח אותו שוב
+    await h.ext.publishPost(post, "token_noa", USER);
+    expect(h.recorded.length - before).toBe(1); // לא פורסם פעם שנייה
+    const st = h.statusCalls(post.id);
+    expect(st[st.length - 1].body.status).toBe("published");
+  });
+});
+
 describe("מצבים מיוחדים של קבוצה", () => {
   it("קבוצה מושהית", async () => {
     expect((await run("suspended")).final.status).toBe("group_suspended");

@@ -200,6 +200,11 @@ function detachDialogAutoAccept(listener) {
 }
 
 async function publishPost(post, token, expectedUser) {
+  const already = await recentlyDone(post.id);
+  if (already) {
+    await updatePostStatus(post.id, already.status, `${already.error || ""} | דיווח חוזר - הפוסט כבר יצא ולא פורסם שוב`.replace(/^ \| /, ""), token);
+    return;
+  }
   const url = `https://www.facebook.com/groups/${post.fbGroupId}`;
   let tabId = null;
   let success = false;
@@ -1118,13 +1123,43 @@ async function updatePostNote(postId, note, token) {
   }).catch(() => {});
 }
 
+// 2026-12: דיווח סטטוס עם ניסיונות חוזרים, ולעולם לא זורק. קודם: נפילת רשת רגעית בדיווח
+// "published" זרקה שגיאה -> ה-catch סימן את הפוסט "failed" (למרות שפורסם), או שהפוסט
+// נשאר "running" -> השרת החזיר אותו לתור אחרי 10 דקות -> פוסט כפול בקבוצה.
 async function updatePostStatus(postId, status, error, token) {
+  if (status === "published" || status === "pending_admin") await rememberDone(postId, status, error);
   const { deviceId } = await chrome.storage.local.get("deviceId");
-  await fetch(`${API_BASE}/api/extension/jobs/${postId}?token=${token}&deviceId=${deviceId || ""}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ status, error }),
-  });
+  const waits = [0, 2000, 5000, 10000, 20000];
+  for (const w of waits) {
+    if (w) await sleep(w);
+    try {
+      const res = await fetch(`${API_BASE}/api/extension/jobs/${postId}?token=${token}&deviceId=${deviceId || ""}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status, error }),
+      });
+      if (res.ok || (res.status >= 400 && res.status < 500)) return res.ok; // 4xx: אין טעם לנסות שוב
+    } catch {}
+  }
+  return false;
+}
+
+// זיכרון מקומי של פוסטים שכבר יצאו (3 שעות): אם השרת שולח שוב פוסט שכבר פורסם
+// (כי הדיווח לא הגיע אליו - השרת מחזיר לתור אחרי 10 דקות), מדווחים שוב במקום לפרסם
+// פעם שנייה. רק 3 שעות - קמפיין חוזר משתמש באותו מזהה פוסט במחזור הבא, ובין סוף
+// פיזור של מחזור (עד ~15 שעות) לתחילת המחזור הבא עוברות לפחות ~9 שעות.
+const DONE_TTL_MS = 3 * 60 * 60 * 1000;
+async function rememberDone(postId, status, error) {
+  const { donePosts = {} } = await chrome.storage.local.get("donePosts");
+  const now = Date.now();
+  for (const [id, v] of Object.entries(donePosts)) if (now - v.at > DONE_TTL_MS) delete donePosts[id];
+  donePosts[postId] = { status, error: error || null, at: now };
+  await chrome.storage.local.set({ donePosts });
+}
+async function recentlyDone(postId) {
+  const { donePosts = {} } = await chrome.storage.local.get("donePosts");
+  const v = donePosts[postId];
+  return v && Date.now() - v.at < DONE_TTL_MS ? v : null;
 }
 
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }

@@ -21,7 +21,7 @@ const FIXTURE = fs.readFileSync(path.join(here, "fixtures/fb.html"), "utf8");
 export const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 export const IMAGE_URL = "https://images.test/campaign.png";
 
-export async function createHarness({ timeScale = 0.15, apiResponses = {} } = {}) {
+export async function createHarness({ timeScale = 0.15, apiResponses = {}, failApi = null } = {}) {
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
   const recorded = []; // מה שהדף המדומה "פרסם"
@@ -37,6 +37,7 @@ export async function createHarness({ timeScale = 0.15, apiResponses = {} } = {}
     return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: FIXTURE });
   });
 
+  const harness = { failApi };
   const tabs = new Map(); // tabId -> { page, cdp }
   let nextTab = 1;
   const debuggerListeners = new Set();
@@ -145,7 +146,10 @@ export async function createHarness({ timeScale = 0.15, apiResponses = {} } = {}
     if (u.startsWith("https://matara-publisher.vercel.app")) {
       const body = init.body ? JSON.parse(init.body) : undefined;
       const parsed = new URL(u);
-      calls.push({ method: init.method || "GET", path: parsed.pathname, query: Object.fromEntries(parsed.searchParams), body });
+      const call = { method: init.method || "GET", path: parsed.pathname, query: Object.fromEntries(parsed.searchParams), body };
+      // failApi(call) => true: מדמה נפילת רשת לקריאה הזו (לא נרשמת כקריאה שהגיעה לשרת)
+      if (harness.failApi && harness.failApi(call)) throw new TypeError("Failed to fetch");
+      calls.push(call);
       const handler = Object.entries(apiResponses).find(([p]) => parsed.pathname.startsWith(p));
       const data = handler ? (typeof handler[1] === "function" ? handler[1]({ path: parsed.pathname, body }) : handler[1]) : { ok: true };
       return new Response(JSON.stringify(data), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -169,6 +173,7 @@ export async function createHarness({ timeScale = 0.15, apiResponses = {} } = {}
   store.deviceId = "device_test";
 
   return {
+    setFailApi(fn) { harness.failApi = fn; },
     ext: ctx.__ext,
     ctx,
     recorded,
