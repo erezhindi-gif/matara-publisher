@@ -16,53 +16,63 @@ export async function GET() {
   return NextResponse.json(profiles);
 }
 
+// הקמת פרופיל חדש - אין הגבלה על מספר הפרופילים. כל פרופיל = משתמש נפרד (כניסה משלו,
+// טוקן תוסף משלו, פייסבוק משלו). 2026-12: קודם אפשר היה ליצור פרופיל בלי משתמש (לא יכול
+// לפרסם בכלל), ואימייל קיים *דרס את הסיסמה* של המשתמש הקיים וקשר אליו פרופיל שני -
+// שני פרופילים על אותו טוקן = פרסום מהפייסבוק הלא נכון.
 export async function POST(req: NextRequest) {
   const auth = await requireUser();
   if ("error" in auth) return auth.error;
-  const isAdmin = auth.user.isAdmin;
+  if (!auth.user.isAdmin) return NextResponse.json({ error: "רק מנהל יכול להוסיף פרופיל" }, { status: 403 });
   const body = await req.json();
 
-  // מצא או צור עסק לפי שם חופשי
-  let businessId = body.businessId;
-  if (body.businessName && body.businessName.trim()) {
-    const slug = body.businessName.trim().toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9֐-׿-]/g, "");
-    let business = await prisma.business.findFirst({ where: { name: body.businessName.trim() } });
+  const name = String(body.name || "").trim();
+  const fbUsername = String(body.fbUsername || "").trim();
+  const workerEmail = String(body.workerEmail || "").trim().toLowerCase();
+  const workerPassword = String(body.workerPassword || "");
+  if (!name || !fbUsername) return NextResponse.json({ error: "חסר שם או שם משתמש פייסבוק" }, { status: 400 });
+  if (!/^\S+@\S+\.\S+$/.test(workerEmail)) return NextResponse.json({ error: "חובה אימייל כניסה לפרופיל - בלעדיו הפרופיל לא יכול לפרסם" }, { status: 400 });
+  if (workerPassword.length < 8) return NextResponse.json({ error: "סיסמה חייבת להיות לפחות 8 תווים" }, { status: 400 });
+  const taken = await prisma.user.findFirst({ where: { email: { equals: workerEmail, mode: "insensitive" } } });
+  if (taken) return NextResponse.json({ error: "האימייל הזה כבר משמש משתמש אחר - בחר אימייל אחר" }, { status: 409 });
+
+  // עסק: קיים (בחירה מהרשימה) או חדש לפי שם. שם קיים (גם ברווחים/אותיות שונים) => אותו עסק,
+  // כדי שלא ייווצר בטעות עסק כפול כמו "מטרה" ליד "מטרה - גיוס והשמה"
+  let businessId: string | null = null;
+  if (body.businessId) {
+    const b = await prisma.business.findUnique({ where: { id: String(body.businessId) } });
+    if (b) businessId = b.id;
+  }
+  if (!businessId && String(body.businessName || "").trim()) {
+    const bname = String(body.businessName).trim();
+    let business = await prisma.business.findFirst({ where: { name: { equals: bname, mode: "insensitive" } } });
     if (!business) {
+      const slug = bname.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9\u0590-\u05FF-]/g, "");
+      const exists = slug ? await prisma.business.findUnique({ where: { id: slug } }) : null;
       business = await prisma.business.create({
-        data: { id: slug || `business-${Date.now()}`, name: body.businessName.trim(), type: slug || "custom" },
+        data: { id: slug && !exists ? slug : `business-${Date.now()}`, name: bname, type: slug || "custom" },
       });
     }
     businessId = business.id;
   }
+  if (!businessId) return NextResponse.json({ error: "חובה לבחור עסק או לכתוב שם עסק חדש" }, { status: 400 });
 
-  // If admin provides worker credentials, create a user account linked to this profile
-  let profileUserId: string | null = null;
-  if (isAdmin && body.workerEmail && body.workerPassword) {
-    const hashed = await bcrypt.hash(body.workerPassword, 10);
-    const existing = await prisma.user.findUnique({ where: { email: body.workerEmail } });
-    if (existing) {
-      // עדכן סיסמה אם המשתמש כבר קיים
-      await prisma.user.update({ where: { email: body.workerEmail }, data: { password: hashed, businessId: businessId || null } });
-      profileUserId = existing.id;
-    } else {
-      const newUser = await prisma.user.create({
-        data: { name: body.name, email: body.workerEmail, password: hashed, role: "user", businessId: businessId || null },
-      });
-      profileUserId = newUser.id;
-    }
-  }
-
-  const profile = await prisma.profile.create({
-    data: {
-      name: body.name,
-      fbUsername: body.fbUsername,
-      edgeProfile: body.edgeProfile || "Default",
-      businessId: businessId,
-      dailyLimit: Math.min(200, Math.max(1, parseInt(body.dailyLimit) || 150)),
-      whatsappPhone: body.whatsappPhone || null,
-      userId: profileUserId,
-    },
-    include: { business: true },
+  const hashed = await bcrypt.hash(workerPassword, 10);
+  const profile = await prisma.$transaction(async (tx) => {
+    const user = await tx.user.create({
+      data: { name, email: workerEmail, password: hashed, role: "user", businessId },
+    });
+    return tx.profile.create({
+      data: {
+        name,
+        fbUsername,
+        businessId: businessId!,
+        dailyLimit: Math.min(200, Math.max(1, parseInt(body.dailyLimit) || 150)),
+        whatsappPhone: body.whatsappPhone || null,
+        userId: user.id,
+      },
+      include: { business: true },
+    });
   });
   return NextResponse.json(profile);
 }

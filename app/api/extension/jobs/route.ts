@@ -37,6 +37,11 @@ export async function GET(req: NextRequest) {
     ? { dailyLimit: profile.dailyLimit, postsToday: profile.postsToday, remaining }
     : null;
 
+  // פרופיל שהושבת בדשבורד ("השבת") - לא מקבל עבודות. עד עכשיו ההשבתה לא עצרה כלום.
+  if (profile && !profile.isActive) {
+    return NextResponse.json({ posts: [], user: { name: user.name, email: user.email }, profile: profileInfo });
+  }
+
   if (remaining <= 0) {
     return NextResponse.json({ posts: [], user: { name: user.name, email: user.email }, profile: profileInfo });
   }

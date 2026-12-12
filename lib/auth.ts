@@ -13,7 +13,10 @@ export const authOptions: NextAuthOptions = {
       },
       async authorize(credentials) {
         if (!credentials?.email || !credentials?.password) return null;
-        const user = await prisma.user.findUnique({ where: { email: credentials.email } });
+        // בלי תלות באותיות גדולות/קטנות ורווחים - אימייל של פרופיל חדש נשמר באותיות קטנות
+        const email = credentials.email.trim();
+        const user = (await prisma.user.findUnique({ where: { email } }))
+          || (await prisma.user.findFirst({ where: { email: { equals: email, mode: "insensitive" } } }));
         if (!user) return null;
         const valid = await bcrypt.compare(credentials.password, user.password);
         if (!valid) return null;

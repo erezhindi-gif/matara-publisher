@@ -19,12 +19,6 @@ type Profile = {
 };
 
 
-const EDGE_PROFILES = [
-  { value: "Default",   label: "פרופיל ראשי (Default)" },
-  { value: "Profile 1", label: "פרופיל 2 (Profile 1)" },
-  { value: "Profile 2", label: "פרופיל 3 (Profile 2)" },
-  { value: "Profile 3", label: "פרופיל 4 (Profile 3)" },
-];
 
 export default function ProfilesPage() {
   const { data: session } = useSession();
@@ -39,6 +33,8 @@ export default function ProfilesPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({ name: "", fbUsername: "", edgeProfile: "Default", dailyLimit: 150, whatsappPhone: "" });
   const [newPassword, setNewPassword] = useState("");
+  const [businesses, setBusinesses] = useState<{ id: string; name: string }[]>([]);
+  const [createError, setCreateError] = useState<string | null>(null);
 
   useEffect(() => {
     setBusinessFilterState(getBusinessFilter());
@@ -47,7 +43,10 @@ export default function ProfilesPage() {
     return () => window.removeEventListener("businessFilterChange", handler);
   }, []);
 
-  useEffect(() => { fetchProfiles(); }, []);
+  useEffect(() => {
+    fetchProfiles();
+    fetch("/api/businesses").then((r) => r.json()).then((d) => setBusinesses(Array.isArray(d) ? d.filter((b) => b.id) : [])).catch(() => {});
+  }, []);
 
   function fetchProfiles() {
     fetch("/api/profiles").then((r) => r.json()).then((data) => {
@@ -59,11 +58,19 @@ export default function ProfilesPage() {
   async function createProfile() {
     if (!form.name.trim() || !form.fbUsername.trim()) return;
     setSaving(true);
-    await fetch("/api/profiles", {
+    setCreateError(null);
+    const res = await fetch("/api/profiles", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
+      // עסק חדש (שם) גובר על בחירה מהרשימה
+      body: JSON.stringify(form.businessName.trim() ? { ...form, businessId: "" } : form),
     });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      setCreateError(d.error || "ההוספה נכשלה");
+      setSaving(false);
+      return;
+    }
     setForm({ name: "", fbUsername: "", edgeProfile: "Default", businessId: userBusinessId, businessName: "", dailyLimit: 150, whatsappPhone: "", workerEmail: "", workerPassword: "" });
     setShowNew(false);
     setSaving(false);
@@ -146,7 +153,7 @@ export default function ProfilesPage() {
 
         {/* Info */}
         <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 mb-6 text-sm text-blue-700">
-          כל פרופיל Edge מחובר לפייסבוק שלו. התוסף ישתמש בפרופיל הנכון לכל עובד.
+          כל פרופיל מחובר לפייסבוק שלו, עם תוסף משלו שמתחבר עם האימייל של הפרופיל. אין הגבלה על מספר הפרופילים.
         </div>
 
         {/* New profile form */}
@@ -163,28 +170,26 @@ export default function ProfilesPage() {
                 <input className="w-full bg-gray-50 border border-gray-300 rounded-xl p-3 text-gray-900" placeholder="ariel.cohen" value={form.fbUsername} onChange={(e) => setForm({ ...form, fbUsername: e.target.value })} />
               </div>
               <div className="grid grid-cols-2 gap-3">
-                {isAdmin && (
-                  <div>
-                    <label className="block text-sm text-gray-600 mb-1">שם העסק</label>
-                    <input
-                      className="w-full bg-gray-50 border border-gray-300 rounded-xl p-3 text-gray-900"
-                      placeholder="לדוגמה: נויה מטבחים"
-                      value={form.businessName || ""}
-                      onChange={(e) => setForm({ ...form, businessName: e.target.value })}
-                    />
-                  </div>
-                )}
                 <div>
-                  <label className="block text-sm text-gray-600 mb-1">פרופיל Edge</label>
-                  <select className="w-full bg-gray-50 border border-gray-300 rounded-xl p-3 text-gray-900" value={form.edgeProfile} onChange={(e) => setForm({ ...form, edgeProfile: e.target.value })}>
-                    {EDGE_PROFILES.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+                  <label className="block text-sm text-gray-600 mb-1">עסק קיים</label>
+                  <select className="w-full bg-gray-50 border border-gray-300 rounded-xl p-3 text-gray-900" value={form.businessId} onChange={(e) => setForm({ ...form, businessId: e.target.value })}>
+                    {businesses.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                   </select>
+                </div>
+                <div>
+                  <label className="block text-sm text-gray-600 mb-1">או עסק חדש</label>
+                  <input
+                    className="w-full bg-gray-50 border border-gray-300 rounded-xl p-3 text-gray-900"
+                    placeholder="רק אם העסק לא ברשימה"
+                    value={form.businessName || ""}
+                    onChange={(e) => setForm({ ...form, businessName: e.target.value })}
+                  />
                 </div>
               </div>
               <div>
                 <label className="block text-sm text-gray-600 mb-1">מגבלה יומית (קבוצות)</label>
                 <input className="w-full bg-gray-50 border border-gray-300 rounded-xl p-3 text-gray-900" type="number" max={200} value={form.dailyLimit} onChange={(e) => setForm({ ...form, dailyLimit: parseInt(e.target.value) || 150 })} />
-                <p className="text-xs text-gray-400 mt-1">מקסימום 300 ביום לפי מגבלת פייסבוק</p>
+                <p className="text-xs text-gray-400 mt-1">מקסימום 200 ביום (הגנה מחסימת פייסבוק)</p>
               </div>
               <div>
                 <label className="block text-sm text-gray-600 mb-1">מספר וואטסאפ לאישורים</label>
@@ -198,8 +203,8 @@ export default function ProfilesPage() {
                 <p className="text-xs text-gray-400 mt-1">ההודעה תישלח למספר זה כשקמפיין מחכה לאישור</p>
               </div>
               <div className="border-t border-gray-200 pt-3">
-                <div className="text-sm font-medium text-gray-700 mb-1">כניסה לעובד (אופציונלי)</div>
-                <p className="text-xs text-gray-400 mb-2">אם תמלא אימייל וסיסמה, ייווצר משתמש שיוכל להיכנס ולראות רק פרופיל זה</p>
+                <div className="text-sm font-medium text-gray-700 mb-1">כניסה לפרופיל (חובה)</div>
+                <p className="text-xs text-gray-400 mb-2">עם האימייל והסיסמה האלה נכנסים לאתר בדפדפן של הפרופיל, והתוסף שם מפרסם רק בשמו. אימייל חדש שלא קיים במערכת, סיסמה של 8 תווים לפחות.</p>
                 <div className="space-y-2">
                   <input
                     className="w-full bg-gray-50 border border-gray-300 rounded-xl p-3 text-gray-900"
@@ -211,7 +216,7 @@ export default function ProfilesPage() {
                   />
                   <input
                     className="w-full bg-gray-50 border border-gray-300 rounded-xl p-3 text-gray-900"
-                    placeholder="סיסמה לעובד"
+                    placeholder="סיסמה (8 תווים לפחות)"
                     type="text"
                     value={form.workerPassword}
                     onChange={(e) => setForm({ ...form, workerPassword: e.target.value })}
@@ -219,9 +224,10 @@ export default function ProfilesPage() {
                   />
                 </div>
               </div>
+              {createError && <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl p-3">{createError}</div>}
               <div className="flex gap-3 pt-1">
                 <button onClick={() => setShowNew(false)} className="flex-1 bg-gray-100 hover:bg-gray-200 rounded-xl p-3 text-sm transition-colors">ביטול</button>
-                <button onClick={createProfile} disabled={!form.name.trim() || !form.fbUsername.trim() || saving} className="flex-1 brand-gradient hover:opacity-90 disabled:opacity-40 text-white rounded-full p-3 text-sm font-semibold transition-opacity">
+                <button onClick={createProfile} disabled={!form.name.trim() || !form.fbUsername.trim() || !form.workerEmail.trim() || form.workerPassword.length < 8 || saving} className="flex-1 brand-gradient hover:opacity-90 disabled:opacity-40 text-white rounded-full p-3 text-sm font-semibold transition-opacity">
                   {saving ? "שומר..." : "הוסף פרופיל"}
                 </button>
               </div>
@@ -253,12 +259,6 @@ export default function ProfilesPage() {
                     <div>
                       <label className="block text-xs text-gray-500 mb-1">שם משתמש פייסבוק</label>
                       <input className="w-full border border-gray-300 rounded-xl p-2.5 text-sm" value={editForm.fbUsername} onChange={e => setEditForm({...editForm, fbUsername: e.target.value})} />
-                    </div>
-                    <div>
-                      <label className="block text-xs text-gray-500 mb-1">פרופיל Edge</label>
-                      <select className="w-full border border-gray-300 rounded-xl p-2.5 text-sm" value={editForm.edgeProfile} onChange={e => setEditForm({...editForm, edgeProfile: e.target.value})}>
-                        {EDGE_PROFILES.map(ep => <option key={ep.value} value={ep.value}>{ep.label}</option>)}
-                      </select>
                     </div>
                     <div>
                       <label className="block text-xs text-gray-500 mb-1">מגבלה יומית</label>
@@ -304,7 +304,6 @@ export default function ProfilesPage() {
               </div>
               <div className="border-t border-gray-100 pt-3 flex items-center justify-between">
                 <div className="flex gap-4 text-xs text-gray-500">
-                  <span>Edge: <span className="font-medium text-gray-700">{p.edgeProfile}</span></span>
                   <span>מגבלה: <span className="font-medium text-gray-700">{p.dailyLimit}</span>/יום</span>
                   <span>היום: <span className={`font-medium ${(p.postsToday || 0) > p.dailyLimit * 0.8 ? "text-red-600" : "text-gray-700"}`}>{p.postsToday || 0}</span></span>
                 </div>

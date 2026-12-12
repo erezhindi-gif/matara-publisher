@@ -43,5 +43,13 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   if (!existing || !canAccess(auth.user, existing.userId)) return notFound();
 
   await prisma.profile.delete({ where: { id } });
+  // פרופיל שנמחק לא ימשיך לפרסם: מבטלים את טוקן התוסף של המשתמש שלו (לא של מנהל,
+  // כדי לא לנתק את התוסף של המנהל עצמו)
+  if (existing.userId) {
+    await prisma.user.updateMany({
+      where: { id: existing.userId, role: { not: "admin" } },
+      data: { apiToken: null, apiTokenDeviceId: null },
+    });
+  }
   return NextResponse.json({ ok: true });
 }

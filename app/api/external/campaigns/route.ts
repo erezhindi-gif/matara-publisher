@@ -71,8 +71,11 @@ export async function POST(req: NextRequest) {
     repeatDays = Array.from(new Set(arr as number[])).sort().join(",");
   }
 
-  const businessId = (body.businessId as string | undefined) || user.businessId || "מטרה";
-  if (!BUSINESSES.includes(businessId)) return bad(`businessId רק ${BUSINESSES.join(" / ")}`);
+  // מותר: העסקים הוותיקים, או העסק של הפרופיל של בעל המפתח (כדי שפרופיל חדש בעסק חדש יעבוד)
+  const ownProfile = await prisma.profile.findFirst({ where: { userId: user.id }, select: { businessId: true } });
+  const allowed = Array.from(new Set([...BUSINESSES, ...(user.businessId ? [user.businessId] : []), ...(ownProfile ? [ownProfile.businessId] : [])]));
+  const businessId = (body.businessId as string | undefined) || ownProfile?.businessId || user.businessId || "מטרה";
+  if (!allowed.includes(businessId)) return bad(`businessId רק ${allowed.join(" / ")}`);
 
   // בעלות: רק קבוצות ותבניות של המשתמש של המפתח
   const owned = await getUserGroups(user.id);
