@@ -57,6 +57,13 @@
       // slowbtn: הכפתור נשאר disabled זמן מה (כמו בזמן טעינת תצוגת wa.me)
       enableTimer = setTimeout(() => postBtn.setAttribute("aria-disabled", "false"), flags.has("slowbtn") ? 700 : 0);
     });
+    if (flags.has("partialtext")) {
+      // הכנסה ראשונה נקטעת אחרי כמה תווים (נשאר שבר טקסט בתיבה)
+      tb.addEventListener("input", () => {
+        if (window.__cutOnce) return; window.__cutOnce = true;
+        setTimeout(() => { tb.textContent = tb.textContent.slice(0, 4); }, 20);
+      });
+    }
     if (flags.has("textlost")) {
       // הפוקוס הראשון "נבלע" ברינדור מחדש - הטקסט הראשון שמוקלד הולך לאיבוד
       tb.addEventListener("focus", () => {

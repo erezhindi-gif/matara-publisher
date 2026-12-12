@@ -440,32 +440,24 @@ async function publishPost(post, token, expectedUser) {
     // התוכן, וכפתור "פרסום" לא עושה כלום כי אין מה לפרסם. במקום לגלות את
     // זה רק בסוף (הדיאלוג "נשאר פתוח"), מאמתים מיד שהטקסט באמת נכנס,
     // ומנסים שוב פעם אחת אם לא - לפני שממשיכים לשלב הכפתור.
-    const contentSnippet = post.campaign.content.slice(0, 20);
+    // 2026-12: ההשוואה נעשית בלי רווחים/ירידות שורה. textContent של תיבת הכתיבה לא
+    // כולל "\n" (כל שורה היא פסקה נפרדת), ולכן תוכן שמתחיל בשורה קצרה ("דרוש נהג\n...")
+    // תמיד "לא נכנס" - הפוסט נכשל בטעות, ובניסיון השני הטקסט הוכנס פעמיים.
+    const contentSnippet = normalizeForMatch(post.campaign.content).slice(0, 30);
     let textInserted = false;
     for (let attempt = 0; attempt < 2 && !textInserted; attempt++) {
       await new Promise((resolve) => chrome.debugger.sendCommand({ tabId }, "Input.insertText", { text: fullText }, resolve));
       await sleep(2000);
-      const check = await chrome.scripting.executeScript({
-        target: { tabId },
-        func: (snippet) => {
-          const dialog = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]')).find(d => d.querySelector('[role="textbox"]'));
-          const box = dialog?.querySelector('[role="textbox"][contenteditable="true"]');
-          return !!box?.textContent?.includes(snippet);
-        },
-        args: [contentSnippet],
-      });
-      textInserted = !!check?.[0]?.result;
+      const check = await chrome.scripting.executeScript({ target: { tabId }, func: pageComposerText });
+      const boxText = check?.[0]?.result;
+      textInserted = boxText != null && normalizeForMatch(boxText).includes(contentSnippet);
       if (!textInserted && attempt === 0) {
-        // נסיון שני: מיקוד מחדש לפני הכנסה חוזרת (ייתכן שהפוקוס אבד)
-        await chrome.scripting.executeScript({
-          target: { tabId },
-          func: () => {
-            const dialog = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]')).find(d => d.querySelector('[role="textbox"]'));
-            const box = dialog?.querySelector('[role="textbox"][contenteditable="true"]');
-            if (box) { box.click(); box.focus(); }
-          },
-        });
-        await sleep(500);
+        // נסיון שני: מיקוד מחדש, ואם נכנס חלק מהטקסט - מוחקים אותו קודם (מקלדת אמיתית
+        // דרך CDP, כדי שעורך הטקסט של פייסבוק יידע), כדי שלא יפורסם טקסט כפול
+        await chrome.scripting.executeScript({ target: { tabId }, func: pageFocusComposer });
+        await sleep(300);
+        if (boxText && boxText.trim()) await clearFocusedBox(tabId);
+        await sleep(300);
       }
     }
     if (!textInserted) {
@@ -1079,6 +1071,35 @@ function walkForGroups(obj, map, depth) {
   for (const v of Object.values(obj)) {
     if (v && typeof v === "object") walkForGroups(v, map, depth + 1);
   }
+}
+
+// השוואת טקסט עמידה לעיצוב של פייסבוק: בלי רווחים, ירידות שורה ותווי כיווניות
+function normalizeForMatch(text) {
+  return String(text || "").replace(/[\s\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, "");
+}
+
+// --- פונקציות שרצות בתוך דף הפייסבוק (executeScript): חייבות להיות עצמאיות לגמרי ---
+
+// הטקסט שבתיבת הכתיבה של חלון יצירת הפוסט (null אם אין חלון/תיבה)
+function pageComposerText() {
+  const dialog = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]')).find(d => d.querySelector('[role="textbox"]'));
+  const box = dialog?.querySelector('[role="textbox"][contenteditable="true"]');
+  return box ? (box.textContent || "") : null;
+}
+
+function pageFocusComposer() {
+  const dialog = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]')).find(d => d.querySelector('[role="textbox"]'));
+  const box = dialog?.querySelector('[role="textbox"][contenteditable="true"]');
+  if (box) { box.click(); box.focus(); }
+  return !!box;
+}
+
+// סימון הכל + מחיקה בתיבה שבפוקוס - דרך מקלדת CDP (לא execCommand, שעוקף את עורך פייסבוק)
+async function clearFocusedBox(tabId) {
+  await sendDebuggerCommand(tabId, "Input.dispatchKeyEvent", { type: "rawKeyDown", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 2, commands: ["selectAll"] });
+  await sendDebuggerCommand(tabId, "Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 2 });
+  await sendDebuggerCommand(tabId, "Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+  await sendDebuggerCommand(tabId, "Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
 }
 
 async function updatePostNote(postId, note, token) {

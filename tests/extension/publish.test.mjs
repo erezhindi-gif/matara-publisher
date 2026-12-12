@@ -66,6 +66,12 @@ describe("טקסט שלא נכנס לתיבה", () => {
     expect(r.published[0].text.match(/דרושה מזכירה/g)).toHaveLength(1);
   });
 
+  it("הכנסה ראשונה נקטעה באמצע - השבר נמחק לפני הניסיון השני (אין טקסט כפול/שבור)", async () => {
+    const r = await run("partialtext");
+    expect(r.final.status).toBe("published");
+    expect(r.published[0].text.trim()).toBe(r.post.campaign.content);
+  });
+
   it("שינוי בפייסבוק (אין תיבת כתיבה) => failed עם סיבה ברורה, לא published", async () => {
     const r = await run("fbchanged");
     expect(r.final.status).toBe("failed");
