@@ -468,43 +468,18 @@ async function publishPost(post, token, expectedUser) {
     // הערה: aria-disabled=true בזמן טעינת תצוגת wa.me - ממתינים עד שמופיע enabled
     let lastButtonDebug = '';
     for (let i = 0; i < 20; i++) {
+      // 2026-12: קודם מחכים שהכפתור יהיה פעיל. עד עכשיו "ניסיון שני: גם אם disabled"
+      // רץ כבר בסיבוב הראשון - נלחץ כפתור כבוי (בזמן טעינת תצוגת wa.me), שום דבר לא
+      // קרה, והפוסט נכשל אחרי 10 שניות. כפתור כבוי מתקבל רק אחרי ~6 שניות המתנה.
       const clicked = await chrome.scripting.executeScript({
         target: { tabId },
-        func: () => {
-          // חיפוש בכל המסמך - לא רק בdialog (הdialog הראשון עלול להיות לוח התראות!)
-          const allBtns = Array.from(document.querySelectorAll('[role="button"], button'));
-          // סנן כפתורים שיש להם טקסט (לא ריק)
-          const namedBtns = allBtns.filter(el => el.textContent?.trim().length > 0);
-          const debug = namedBtns.slice(0, 15).map(el => {
-            const r = el.getBoundingClientRect();
-            return `"${el.textContent?.trim().slice(0,15)}" dis=${el.getAttribute('aria-disabled')} w=${Math.round(r.width)}`;
-          }).join(' | ');
-
-          // ניסיון ראשון: כפתור enabled
-          let btn = allBtns.find(el => {
-            const t = el.textContent?.trim() || '';
-            if (!["פרסם","פרסום","Post","שתף","Share"].some(w => t === w || t.startsWith(w))) return false;
-            if (el.getAttribute("aria-disabled") === "true") return false;
-            if (el.closest('[aria-hidden="true"]')) return false;
-            return true;
-          });
-          // ניסיון שני: גם אם disabled
-          if (!btn) btn = allBtns.find(el => {
-            const t = el.textContent?.trim() || '';
-            return ["פרסם","פרסום","Post","שתף","Share"].some(w => t === w || t.startsWith(w)) && !el.closest('[aria-hidden="true"]');
-          });
-
-          if (!btn) return { found: false, debug };
-          btn.scrollIntoView({ block: 'center', behavior: 'instant' });
-          const r = btn.getBoundingClientRect();
-          const disabled = btn.getAttribute('aria-disabled');
-          return { found: true, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), w: Math.round(r.width), h: Math.round(r.height), disabled, debug };
-        },
+        func: pageFindPostButton,
+        args: [i >= 12],
       });
       const res = clicked?.[0]?.result;
       if (res?.debug) lastButtonDebug = res.debug.slice(0, 400);
       if (res?.found) {
-        await updatePostNote(post.id, `כפתור נמצא: x=${res.x} y=${res.y} w=${res.w} disabled=${res.disabled}`, token);
+        await updatePostNote(post.id, `כפתור נמצא: x=${res.x} y=${res.y} w=${res.w} disabled=${res.disabled} בחלון=${res.inDialog ? "כן" : "לא"}`, token);
         pendingBefore = await readPendingState(tabId);
         await sleep(300);
         if (res.x > 0 && res.y > 0) {
@@ -1076,6 +1051,34 @@ function walkForGroups(obj, map, depth) {
 // השוואת טקסט עמידה לעיצוב של פייסבוק: בלי רווחים, ירידות שורה ותווי כיווניות
 function normalizeForMatch(text) {
   return String(text || "").replace(/[\s\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, "");
+}
+
+// כפתור "פרסום" של חלון יצירת הפוסט. מחפשים קודם בתוך החלון (זה שיש בו תיבת כתיבה) -
+// חיפוש בכל המסמך תפס לפעמים כפתור "שתף" של פוסט אחר בפיד, שמופיע לפני החלון ב-DOM.
+// רק אם אין כפתור כזה בחלון - בכל המסמך, ורק "פרסם/פרסום/Post" (לא "שתף").
+function pageFindPostButton(allowDisabled) {
+  const dialog = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]')).find(d => d.querySelector('[role="textbox"]'));
+  const IN_DIALOG = ["פרסם", "פרסום", "Post", "שתף", "Share"];
+  const IN_DOC = ["פרסם", "פרסום", "Post"];
+  const label = (el) => el.textContent?.trim() || '';
+  const usable = (el) => !el.closest('[aria-hidden="true"]');
+  const enabled = (el) => el.getAttribute("aria-disabled") !== "true";
+  const pick = (root, words) => {
+    const btns = Array.from(root.querySelectorAll('[role="button"], button')).filter(usable);
+    const exact = btns.filter(el => words.includes(label(el)));
+    const prefix = btns.filter(el => words.some(w => label(el).startsWith(w)));
+    return exact.find(enabled) || prefix.find(enabled) || (allowDisabled ? (exact[0] || prefix[0]) : null) || null;
+  };
+  const allBtns = Array.from(document.querySelectorAll('[role="button"], button'));
+  const debug = allBtns.filter(el => label(el).length > 0).slice(0, 15).map(el => {
+    const r = el.getBoundingClientRect();
+    return `"${label(el).slice(0, 15)}" dis=${el.getAttribute('aria-disabled')} w=${Math.round(r.width)}`;
+  }).join(' | ');
+  const btn = (dialog && pick(dialog, IN_DIALOG)) || pick(document, IN_DOC);
+  if (!btn) return { found: false, debug: `חלון כתיבה: ${dialog ? "כן" : "לא"} | ${debug}` };
+  btn.scrollIntoView({ block: 'center', behavior: 'instant' });
+  const r = btn.getBoundingClientRect();
+  return { found: true, inDialog: !!dialog?.contains(btn), x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), w: Math.round(r.width), h: Math.round(r.height), disabled: btn.getAttribute('aria-disabled'), debug };
 }
 
 // --- פונקציות שרצות בתוך דף הפייסבוק (executeScript): חייבות להיות עצמאיות לגמרי ---
