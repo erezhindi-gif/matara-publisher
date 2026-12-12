@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { getBusinessFilter } from "@/lib/businessFilter";
+import { pickOwnerProfile, waLinkFromPhone } from "@/lib/ownerProfile";
 
 
 const DAY_NAMES = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי"];
@@ -538,18 +539,22 @@ export default function NewCampaignPage() {
   // "מטרה" חדש, בלי ContactLink משלו) - היא קיבלה את המספר של נועה
   // (הקישור הראשון ברשימה). המקור הנכון הוא whatsappPhone של הפרופיל עצמו
   // (יש לכל פרופיל אחד משלו), לא טבלת ContactLink המשותפת לפי עסק.
+  //
+  // 2026-12: עדיין דלף - הפרופיל נבחר לפי businessId (שני פרופילים באותו עסק => תמיד
+  // הראשון), ועם גיבוי של profileOptions[0] (פרופיל אקראי) כשאין התאמה. עכשיו: הפרופיל
+  // של מי שהקמפיין ישויך אליו בפועל - אותו כלל כמו ownerUserId ב-saveCampaign.
+  const sessionUserId = (session?.user as { id?: string })?.id;
+  const ownerProfile = pickOwnerProfile(profileOptions, { isAdmin, sidebarFilter, sessionUserId });
   useEffect(() => {
-    const profile = profileOptions.find((p) => p.businessId === form.businessId) || profileOptions[0];
-    if (profile?.whatsappPhone) {
-      const digits = profile.whatsappPhone.replace(/\D/g, "");
-      const intl = digits.startsWith("0") ? `972${digits.slice(1)}` : digits;
-      setForm((f) => ({ ...f, whatsappLink: `https://wa.me/${intl}` }));
+    const fromProfile = waLinkFromPhone(ownerProfile?.whatsappPhone);
+    if (fromProfile) {
+      setForm((f) => ({ ...f, whatsappLink: fromProfile }));
       return;
     }
     // גיבוי: ContactLink לפי עסק מדויק בלבד - לעולם לא "כל קישור שנמצא"
     const waLink = contactLinks.find((l) => l.type === "whatsapp" && l.businessId === form.businessId);
     setForm((f) => ({ ...f, whatsappLink: waLink?.value || "" }));
-  }, [form.businessId, profileOptions, contactLinks]);
+  }, [form.businessId, ownerProfile, contactLinks]);
 
   const [images, setImages] = useState<File[]>([]);
   const [imagePreviews, setImagePreviews] = useState<string[]>([]);
@@ -578,7 +583,7 @@ export default function NewCampaignPage() {
   const [dayTimes, setDayTimes] = useState<Record<number, string>>({});
   const [existingCampaigns, setExistingCampaigns] = useState<{ scheduledAt: string; title: string; templateIds: string; status: string; posts: { status: string }[] }[]>([]);
 
-  const selectedProfile = profileOptions.find((p) => p.businessId === form.businessId) || profileOptions[0];;
+  const selectedProfile = ownerProfile;
 
   async function generateWithAI() {
     if (!form.jobTitle) return;
