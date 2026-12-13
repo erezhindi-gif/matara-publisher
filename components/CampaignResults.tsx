@@ -7,7 +7,7 @@ import { PostRow, statusMeta, shortReason, facebookLink, summarize } from "@/lib
 const FILTERS = [
   { key: "all", label: "הכול" },
   { key: "ok", label: "פורסמו" },
-  { key: "waiting", label: "ממתינים לאישור" },
+  { key: "waiting", label: "ממתינים למנהל הקבוצה" },
   { key: "problem", label: "בעיות" },
   { key: "queue", label: "בתור" },
 ] as const;
@@ -31,7 +31,7 @@ export function CampaignResults({ posts, onRetryFailed, memberCounts }: { posts:
 
       <div className="grid grid-cols-4 gap-2 mb-3 text-center">
         <div className="bg-green-50 rounded-xl p-2"><div className="text-lg font-bold text-green-700">{s.ok}</div><div className="text-xs text-green-700">פורסמו</div></div>
-        <div className="bg-amber-50 rounded-xl p-2"><div className="text-lg font-bold text-amber-700">{s.waiting}</div><div className="text-xs text-amber-700">ממתינים לאישור</div></div>
+        <div className="bg-amber-50 rounded-xl p-2"><div className="text-lg font-bold text-amber-700">{s.waiting}</div><div className="text-xs text-amber-700">ממתינים למנהל הקבוצה</div></div>
         <div className="bg-red-50 rounded-xl p-2"><div className="text-lg font-bold text-red-700">{s.problem}</div><div className="text-xs text-red-700">בעיות</div></div>
         <div className="bg-gray-50 rounded-xl p-2"><div className="text-lg font-bold text-gray-600">{s.queue}</div><div className="text-xs text-gray-500">בתור</div></div>
       </div>

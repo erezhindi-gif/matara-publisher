@@ -51,7 +51,7 @@ const CATS: { key: Cat; label: string; bar: string; tint: string }[] = [
   { key: "done", label: "פורסם", bar: "#10b981", tint: "#ecfdf5" },
   { key: "scheduled", label: "מתוזמן", bar: "#3b82f6", tint: "#eff6ff" },
   { key: "queued", label: "בתהליך", bar: "#8b5cf6", tint: "#f5f3ff" },
-  { key: "waiting", label: "ממתין / מושהה", bar: "#f59e0b", tint: "#fffbeb" },
+  { key: "waiting", label: "מושהה / טיוטה", bar: "#f59e0b", tint: "#fffbeb" },
   { key: "problem", label: "נכשל / תקלה", bar: "#ef4444", tint: "#fef2f2" },
   { key: "cancelled", label: "בוטל", bar: "#94a3b8", tint: "#f1f5f9" },
 ];
@@ -467,7 +467,8 @@ export default function SchedulePage() {
   const plannedPosts = (key: string) => shownProfiles.reduce((n, p) => n + (fc.perDay[p.userId!]?.[key] || 0), 0);
   const limitProfiles = (key: string) => shownProfiles.filter((p) => fc.limitDays[p.userId!]?.includes(key));
 
-  const pendingApproval = filtered.filter((c) => c.status === "pending_approval").length;
+  // שלב "ממתין לאישור" בוטל (2026-09) - במקומו: כמה פוסטים כבר יצאו היום
+  const publishedToday = byProfile.reduce((n, c) => n + c.posts.filter((p) => p.publishedAt && israelDayKey(new Date(p.publishedAt)) === israelDayKey(new Date(now || 0))).length, 0);
   const inRange = days.reduce((n, k) => n + scheduledOn(k).length, 0);
   const scheduledList = filtered.filter((c) => c.scheduledAt).sort(bySchedule);
   const unscheduled = filtered.filter((c) => !c.scheduledAt);
@@ -544,7 +545,7 @@ export default function SchedulePage() {
           {[
             { label: "פוסטים מתוכננים היום", value: plannedPosts(todayKey), color: "text-indigo-600" },
             { label: "קמפיינים ב-7 הימים", value: inRange, color: "text-emerald-600" },
-            { label: "ממתינים לאישור", value: pendingApproval, color: "text-amber-600" },
+            { label: "פורסמו היום", value: publishedToday, color: "text-amber-600" },
           ].map((s) => (
             <div key={s.label} className="bg-white border rounded-2xl p-3 md:p-4 text-center">
               <div className={`text-2xl font-extrabold ${s.color}`}>{loading ? "…" : s.value}</div>

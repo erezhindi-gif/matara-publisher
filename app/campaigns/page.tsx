@@ -142,7 +142,6 @@ export default function CampaignsPage() {
           >
             <option value="all">כל הסטטוסים</option>
             <option value="draft">טיוטה</option>
-            <option value="pending_approval">ממתין לאישור</option>
             <option value="scheduled">מתוזמן</option>
             <option value="queued">בתהליך פרסום</option>
             <option value="done">הושלם</option>

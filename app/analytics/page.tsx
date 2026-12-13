@@ -62,7 +62,6 @@ export default function AnalyticsPage() {
   const live = (s: string) => filtered.filter((c) => liveStatus(c) === s).length;
   const totalPublished = live("done");
   const totalPosts = filtered.reduce((sum, c) => sum + (c.posts?.filter((p) => p.status === "published").length || 0), 0);
-  const pending = filtered.filter((c) => c.status === "pending_approval").length;
   const approved = live("scheduled") + live("queued");
 
   // Posts per day (last 7 days)
@@ -100,7 +99,7 @@ export default function AnalyticsPage() {
     { label: "הושלמו",         value: totalPublished, color: "bg-green-500"  },
     { label: "בתהליך / מתוזמנים", value: approved,     color: "bg-blue-500"   },
     { label: "עם תקלות / נכשלו", value: live("partial") + live("failed"), color: "bg-red-500" },
-    { label: "ממתינים לאישור", value: pending,          color: "bg-yellow-400" },
+    { label: "מושהים",         value: filtered.filter((c) => c.status === "paused").length, color: "bg-yellow-400" },
     { label: "טיוטות",         value: filtered.filter((c) => c.status === "draft").length, color: "bg-gray-400" },
   ];
 
@@ -139,7 +138,7 @@ export default function AnalyticsPage() {
                 { label: "סה״כ קמפיינים", value: totalCampaigns, color: "text-purple-600", bg: "bg-purple-50" },
                 { label: "הושלמו",         value: totalPublished,  color: "text-green-600",  bg: "bg-green-50"  },
                 { label: "סה״כ פרסומים",  value: totalPosts,      color: "text-blue-600",   bg: "bg-blue-50"   },
-                { label: "ממתינים לאישור",value: pending,          color: "text-yellow-600", bg: "bg-yellow-50" },
+                { label: "עם תקלות / נכשלו", value: live("partial") + live("failed"), color: "text-red-600", bg: "bg-red-50" },
               ].map((s) => (
                 <div key={s.label} className="bg-white border border-gray-200 rounded-2xl p-5">
                   <div className={`w-10 h-10 ${s.bg} rounded-xl flex items-center justify-center text-xl mb-3`}>📊</div>
