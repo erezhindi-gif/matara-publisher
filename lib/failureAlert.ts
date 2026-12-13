@@ -1,8 +1,8 @@
 import { prisma } from "@/lib/prisma";
 
-// התראה כשפרסום נכשל.
-// כבויה עד שארז יחליט למי היא נשלחת: פועלת רק כש-FAILURE_ALERTS=on וגם
-// FAILURE_ALERT_EMAILS מוגדר (רשימת מיילים מופרדת בפסיקים) במשתני הסביבה ב-Vercel.
+// התראה כשפרסום נכשל - נשלחת לבעל/ת הפרופיל עצמו, למייל שלו (החלטה של ארז, 2026-12):
+// כל פרופיל מקבל רק על הכישלונות שלו, לעולם לא של פרופיל אחר.
+// מתג כיבוי: FAILURE_ALERTS=off במשתני הסביבה ב-Vercel.
 // וואטסאפ: אין במערכת חיבור לשליחת הודעות וואטסאפ (דורש ספק בתשלום), לכן כרגע רק מייל.
 // הגנה מהצפה: לכל היותר התראה אחת לשעה לכל פרופיל (נרשם כ-SyncJob מסוג failure_alert).
 
@@ -10,14 +10,16 @@ export const ALERT_STATUSES = ["failed", "pending_limit"];
 const THROTTLE_MS = 60 * 60 * 1000;
 
 export type AlertInput = {
+  toEmail: string | null; // המייל של בעל/ת הפרופיל
   userId: string; businessId: string; profileName: string; campaignId: string; campaignTitle: string;
   groupName: string; status: string; error: string | null;
 };
 export type AlertSender = (to: string[], subject: string, html: string) => Promise<void>;
 
-export function alertConfig(env: Record<string, string | undefined> = process.env) {
-  const to = (env.FAILURE_ALERT_EMAILS || "").split(",").map((s) => s.trim()).filter((s) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s));
-  return { enabled: env.FAILURE_ALERTS === "on" && to.length > 0, to };
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+export function alertConfig(toEmail: string | null, env: Record<string, string | undefined> = process.env) {
+  const to = toEmail && EMAIL_RE.test(toEmail.trim()) ? [toEmail.trim()] : [];
+  return { enabled: env.FAILURE_ALERTS !== "off" && to.length > 0, to };
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -34,6 +36,8 @@ export function alertMessage(a: AlertInput) {
 }
 
 async function resendSender(to: string[], subject: string, html: string) {
+  // בבדיקות אוטומטיות לעולם לא שולחים מייל אמיתי
+  if (process.env.VITEST || process.env.NODE_ENV === "test") return;
   const { Resend } = await import("resend");
   await new Resend(process.env.RESEND_API_KEY).emails.send({ from: "מטרה Publisher <onboarding@resend.dev>", to, subject, html });
 }
@@ -43,7 +47,7 @@ export async function maybeAlertFailure(a: AlertInput, opts: { env?: Record<stri
   Promise<"disabled" | "not_failure" | "throttled" | "sent" | "error"> {
   try {
     if (!ALERT_STATUSES.includes(a.status)) return "not_failure";
-    const cfg = alertConfig(opts.env);
+    const cfg = alertConfig(a.toEmail, opts.env);
     if (!cfg.enabled) return "disabled";
     const now = opts.now || new Date();
     const recent = await prisma.syncJob.findFirst({

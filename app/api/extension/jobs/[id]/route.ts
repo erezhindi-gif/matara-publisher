@@ -52,10 +52,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     });
   }
 
-  // התראה על כישלון (כבויה כברירת מחדל - ראה lib/failureAlert.ts). לא זורקת שגיאה.
+  // התראה על כישלון לבעל/ת הפרופיל בלבד (ראה lib/failureAlert.ts). לא זורקת שגיאה.
   if (ALERT_STATUSES.includes(status)) {
     const prof = await prisma.profile.findFirst({ where: { userId: user.id }, select: { name: true } });
     await maybeAlertFailure({
+      toEmail: user.email || null,
       userId: user.id, businessId: owned.campaign.businessId, profileName: prof?.name || user.name || "",
       campaignId: owned.campaign.id, campaignTitle: owned.campaign.title, groupName: owned.groupName,
       status, error: error || null,
