@@ -38,9 +38,9 @@ describe("חישוב חלון הזמן", () => {
     expect(secondsUntilWindow(p, at("2026-12-14T10:00:00Z"))).toBe(8 * 3600); // 12:00 => 20:00
   });
   it("ערכים לא הגיוניים מתוקנים; ערך ישן ('Default') = כל היום, 3-6 דקות", () => {
-    expect(normalizePosting({ startHour: 30, endHour: -5, minGapMin: 1, maxGapMin: 0 })).toEqual({ startHour: 23, endHour: 1, minGapMin: 2, maxGapMin: 2 });
+    expect(normalizePosting({ startHour: 30, endHour: -5, minGapMin: 1, maxGapMin: 0 })).toEqual({ startHour: 23, endHour: 1, minGapMin: 2, maxGapMin: 2, shortWaLink: true });
     expect(normalizePosting({ startHour: 8, endHour: 8 }).endHour).toBe(24);
-    expect(parsePosting("Default")).toEqual({ startHour: 0, endHour: 24, minGapMin: 3, maxGapMin: 6 });
+    expect(parsePosting("Default")).toEqual({ startHour: 0, endHour: 24, minGapMin: 3, maxGapMin: 6, shortWaLink: true });
   });
 });
 
@@ -83,6 +83,6 @@ describe("שעות פרסום בפועל", () => {
     loginAs(A.sessionUser);
     await profileById.PATCH(req(`/api/profiles/${A.profile.id}`, { method: "PATCH", body: { posting: { startHour: 9, endHour: 21, minGapMin: 5, maxGapMin: 9 } } }), params(A.profile.id));
     const list = await (await profiles.GET()).json();
-    expect(list[0].posting).toEqual({ startHour: 9, endHour: 21, minGapMin: 5, maxGapMin: 9 });
+    expect(list[0].posting).toEqual({ startHour: 9, endHour: 21, minGapMin: 5, maxGapMin: 9, shortWaLink: true });
   });
 });

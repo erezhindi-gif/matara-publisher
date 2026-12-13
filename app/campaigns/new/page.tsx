@@ -329,7 +329,7 @@ function ScheduleStep({
 // הלוח שולח לכאן ?date=YYYY-MM-DD. קוראים את זה עם useSearchParams בתוך Suspense,
 // כי state שמאותחל מ-window בצד השרת נשאר ריק גם אחרי hydration.
 // בתצוגה המקדימה: הקישור האמיתי מקבל את מזהה הקמפיין רק אחרי השמירה
-const SHORT_WA_SAMPLE = "https://matara-publisher.vercel.app/w/…";
+const SHORT_WA_SAMPLE = "https://matara-publisher.vercel.app/w/a1b2c3d4";
 
 export default function NewCampaignPage() {
   return (

@@ -6,10 +6,10 @@ export type PostingSettings = {
   endHour: number;   // 1-24; endHour < startHour = חוצה חצות (למשל 20 עד 2)
   minGapMin: number; // מרווח מינימלי בין פוסטים, בדקות
   maxGapMin: number;
-  shortWaLink?: boolean; // קישור וואטסאפ מקוצר בפוסטים (lib/waShort.ts), ברירת מחדל כבוי
+  shortWaLink?: boolean; // קישור וואטסאפ מקוצר בפוסטים (lib/waShort.ts). ברירת מחדל: פועל (כמו EZPost); false רק אם כובה במפורש
 };
 
-export const DEFAULT_POSTING: PostingSettings = { startHour: 0, endHour: 24, minGapMin: 3, maxGapMin: 6 };
+export const DEFAULT_POSTING: PostingSettings = { startHour: 0, endHour: 24, minGapMin: 3, maxGapMin: 6, shortWaLink: true };
 
 const clamp = (n: unknown, lo: number, hi: number, dflt: number) => {
   const v = Math.round(Number(n));
@@ -23,7 +23,9 @@ export function normalizePosting(raw: Partial<Record<keyof PostingSettings, unkn
   const minGapMin = clamp(raw.minGapMin, 2, 120, DEFAULT_POSTING.minGapMin);
   const maxGapMin = Math.max(minGapMin, clamp(raw.maxGapMin, 2, 180, DEFAULT_POSTING.maxGapMin));
   const out: PostingSettings = { startHour, endHour, minGapMin, maxGapMin };
-  if ((raw as { shortWaLink?: unknown }).shortWaLink === true) out.shortWaLink = true;
+  // מופעל לכולם כברירת מחדל (2026-12-13, אחרי שבדקנו ש-EZPost עושים בדיוק כך:
+  // app.ezpost.co.il/wa/<קוד>). כבוי רק אם בעל הפרופיל הוריד את הסימון.
+  out.shortWaLink = (raw as { shortWaLink?: unknown }).shortWaLink !== false;
   return out;
 }
 

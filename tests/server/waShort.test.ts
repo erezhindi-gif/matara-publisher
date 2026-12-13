@@ -19,38 +19,51 @@ beforeEach(async () => {
   for (const x of [A, B]) await prisma.campaign.update({ where: { id: x.campaign.id }, data: { whatsappLink: WA, whatsappMessage: MSG } });
 });
 
-describe("קישור וואטסאפ מקוצר", () => {
-  it("כבוי כברירת מחדל - התוסף מקבל את הקישור המקורי", async () => {
-    const j = await (await jobs.GET(req(A.ext("http://localhost/api/extension/jobs")))).json();
-    expect(j.posts[0].campaign.whatsappLink).toBe(WA);
-    expect(j.posts[0].campaign.whatsappMessage).toBe(MSG);
-  });
+const code = (id: string) => id.slice(-8);
 
-  it("מופעל לפרופיל A - A מקבל קישור קצר, B (כבוי) מקבל את המקורי", async () => {
-    await prisma.profile.update({ where: { id: A.profile.id }, data: { edgeProfile: serializePosting({ ...DEFAULT_POSTING, shortWaLink: true }) } });
+describe("קישור וואטסאפ מקוצר", () => {
+  it("פועל כברירת מחדל לכל הפרופילים - קוד קצר של 8 תווים, וכל פרופיל מקבל את הקמפיין שלו", async () => {
     const ja = await (await jobs.GET(req(A.ext("http://localhost/api/extension/jobs")))).json();
-    expect(ja.posts[0].campaign.whatsappLink).toBe(`http://localhost/w/${A.campaign.id}`);
-    expect(ja.posts[0].campaign.whatsappMessage).toBeNull();
     const jb = await (await jobs.GET(req(B.ext("http://localhost/api/extension/jobs")))).json();
-    expect(jb.posts[0].campaign.whatsappLink).toBe(WA);
-    // ובמסד הנתונים הקמפיין לא השתנה
+    expect(ja.posts[0].campaign.whatsappLink).toBe(`http://localhost/w/${code(A.campaign.id)}`);
+    expect(jb.posts[0].campaign.whatsappLink).toBe(`http://localhost/w/${code(B.campaign.id)}`);
+    expect(ja.posts[0].campaign.whatsappMessage).toBeNull();
+    // במסד הנתונים הקמפיין לא השתנה
     expect((await prisma.campaign.findUnique({ where: { id: A.campaign.id } }))!.whatsappLink).toBe(WA);
   });
 
-  it("הקישור הקצר מעביר לוואטסאפ עם ההודעה", async () => {
-    const r = await shortRoute.GET(req(`http://localhost/w/${A.campaign.id}`), params(A.campaign.id));
-    expect(r.status).toBe(302);
-    expect(r.headers.get("location")).toBe(`${WA}?text=${encodeURIComponent(MSG)}`);
+  it("פרופיל שכיבה את הקיצור מקבל את הקישור המקורי - והשני לא מושפע", async () => {
+    await prisma.profile.update({ where: { id: A.profile.id }, data: { edgeProfile: serializePosting({ ...DEFAULT_POSTING, shortWaLink: false }) } });
+    const ja = await (await jobs.GET(req(A.ext("http://localhost/api/extension/jobs")))).json();
+    expect(ja.posts[0].campaign.whatsappLink).toBe(WA);
+    expect(ja.posts[0].campaign.whatsappMessage).toBe(MSG);
+    const jb = await (await jobs.GET(req(B.ext("http://localhost/api/extension/jobs")))).json();
+    expect(jb.posts[0].campaign.whatsappLink).toBe(`http://localhost/w/${code(B.campaign.id)}`);
   });
 
-  it("לא מעביר לאתר שאינו וואטסאפ, וקמפיין לא קיים = 404", async () => {
+  it("הקוד הקצר וגם הקישור הישן (מזהה מלא) מעבירים לוואטסאפ עם ההודעה של הקמפיין הנכון", async () => {
+    await prisma.campaign.update({ where: { id: B.campaign.id }, data: { whatsappMessage: "הודעה של B" } });
+    for (const id of [code(A.campaign.id), A.campaign.id]) {
+      const r = await shortRoute.GET(req(`http://localhost/w/${id}`), params(id));
+      expect(r.status).toBe(302);
+      expect(r.headers.get("location")).toBe(`${WA}?text=${encodeURIComponent(MSG)}`);
+    }
+    const rb = await shortRoute.GET(req(`http://localhost/w/${code(B.campaign.id)}`), params(code(B.campaign.id)));
+    expect(rb.headers.get("location")).toBe(`${WA}?text=${encodeURIComponent("הודעה של B")}`);
+  });
+
+  it("לא מעביר לאתר שאינו וואטסאפ, וקוד לא קיים / קצר מדי = 404", async () => {
     await prisma.campaign.update({ where: { id: A.campaign.id }, data: { whatsappLink: "https://evil.example/x" } });
-    expect((await shortRoute.GET(req(`http://localhost/w/${A.campaign.id}`), params(A.campaign.id))).status).toBe(404);
+    expect((await shortRoute.GET(req(`http://localhost/w/${code(A.campaign.id)}`), params(code(A.campaign.id)))).status).toBe(404);
     expect((await shortRoute.GET(req("http://localhost/w/nosuchcampaign123"), params("nosuchcampaign123"))).status).toBe(404);
+    expect((await shortRoute.GET(req("http://localhost/w/zzzz9999"), params("zzzz9999"))).status).toBe(404);
+    expect((await shortRoute.GET(req("http://localhost/w/ab"), params("ab"))).status).toBe(404);
   });
 
-  it("ההגדרה נשמרת ונקראת מחדש, וערך לא תקין = כבוי", () => {
-    expect(parsePosting(serializePosting(normalizePosting({ ...DEFAULT_POSTING, shortWaLink: true }))).shortWaLink).toBe(true);
-    expect(normalizePosting({ ...DEFAULT_POSTING, shortWaLink: "yes" as unknown as boolean }).shortWaLink).toBeUndefined();
+  it("ההגדרה נשמרת: רק false מפורש מכבה, כל השאר = פועל", () => {
+    expect(parsePosting(serializePosting(normalizePosting({ ...DEFAULT_POSTING, shortWaLink: false }))).shortWaLink).toBe(false);
+    expect(parsePosting(null).shortWaLink).toBe(true);
+    expect(parsePosting("Default").shortWaLink).toBe(true);
+    expect(normalizePosting({ startHour: 8, endHour: 20 }).shortWaLink).toBe(true);
   });
 });
