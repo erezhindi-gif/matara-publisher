@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 // עדכון מספרי חברים (משימת "members" מדף סנכרון הקבוצות): התוסף פותח את עמוד כל קבוצה
 // ושומר כמה חברים יש בה. תמיד רק הקבוצות של בעל הטוקן - לא נוגעים בקבוצות של פרופיל אחר,
 // גם כשאותה קבוצה קיימת אצל שניהם (לכל אחד רשומה משלו).
-const MAX_PER_RUN = 150; // 5-7 שניות לקבוצה => עד כרבע שעה לריצה
+const MAX_PER_RUN = 50; // מנה של כ-8 דקות; המשימה ממשיכה לבד למנה הבאה (ראה sync/[id])
 
 // GET: אילו קבוצות לבדוק - קודם קבוצות בלי מספר שמשמשות קמפיינים שעוד לא הסתיימו,
 // אחר כך שאר הקבוצות בלי מספר. ?all=1 - גם קבוצות שכבר יש להן מספר (רענון).
@@ -34,7 +34,10 @@ export async function GET(req: NextRequest) {
   const seen = new Set<string>();
   const unique = groups.filter((g) => (seen.has(g.fbGroupId) ? false : (seen.add(g.fbGroupId), true)));
   const hot = (g: (typeof unique)[number]) => hotIds.has(g.fbGroupId) || hotTemplates.has(g.templateId);
-  const ordered = [...unique.filter(hot), ...unique.filter((g) => !hot(g))];
+  // בתוך כל קבוצה (חמות / שאר) - סדר אקראי, כדי שקבוצות שלא הצליחו להיקרא (פרטיות,
+  // נחסמו) לא יתפסו את ראש התור בכל מנה ויעצרו את ההמשך האוטומטי
+  const shuffle = <T,>(a: T[]) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const ordered = [...shuffle(unique.filter(hot)), ...shuffle(unique.filter((g) => !hot(g)))];
   return NextResponse.json({
     groups: ordered.slice(0, MAX_PER_RUN).map((g) => ({ fbGroupId: g.fbGroupId, name: g.name })),
     total: ordered.length,

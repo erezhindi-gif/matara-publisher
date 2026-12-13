@@ -24,6 +24,37 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   // מתוסף שעוד לא שם לב לא מחיה אותה, אחרת שתי משימות נראות רצות במסך הסנכרון.
   // הקבוצות שהיא כן מצאה עדיין נשמרות למטה - הן אמיתיות ושייכות לאותו פרופיל.
   const keepStatus = job.status === "cancelled";
+
+  // עדכון מספרי חברים: התוסף סופר מנה של עד 50 קבוצות בכל ריצה (כ-8 דקות), כדי שפוסטים
+  // ימשיכו לצאת בין המנות. כשמנה מסתיימת ועדיין יש קבוצות בלי מספר, אותה משימה חוזרת
+  // לתור (pending) - בלי לחיצה נוספת - כל עוד המנה הקודמת התקדמה. groupsFound מצטבר
+  // בין המנות כדי שהמונה בדף הסנכרון ימשיך לעלות. המצב נשמר ב-error (בלי שינוי DB).
+  if (job.type === "members" && !keepStatus) {
+    let meta: { base?: number; rounds?: number; lastMissing?: number } = {};
+    try { meta = job.error ? JSON.parse(job.error) : {}; } catch { meta = {}; }
+    const base = meta.base || 0;
+    const n = typeof groupsFound === "number" ? groupsFound : 0;
+    if (status === "done") {
+      const missing = await prisma.group.count({ where: { template: { userId: user.id }, memberCount: null } });
+      const progressed = missing < (meta.lastMissing ?? Number.POSITIVE_INFINITY);
+      const rounds = (meta.rounds || 0) + 1;
+      if (missing > 0 && progressed && rounds < MAX_MEMBER_ROUNDS) {
+        await prisma.syncJob.update({
+          where: { id },
+          data: { status: "pending", claimedBy: null, groupsFound: base + n, error: JSON.stringify({ base: base + n, rounds, lastMissing: missing }) },
+        });
+        return NextResponse.json({ ok: true, continues: true, missing });
+      }
+      await prisma.syncJob.update({ where: { id }, data: { status: "done", error: null, groupsFound: base + n } });
+      return NextResponse.json({ ok: true, continues: false, missing });
+    }
+    await prisma.syncJob.update({
+      where: { id },
+      data: status === "failed" ? { status, error: error || null, groupsFound: base + n } : { status, groupsFound: base + n },
+    });
+    return NextResponse.json({ ok: true });
+  }
+
   await prisma.syncJob.update({
     where: { id },
     data: {
@@ -106,6 +137,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 // התבנית שאליה נכנסות הקבוצות המסונכרנות של המשתמש הזה בעסק הזה. לפי השם הקבוע
 // ולא "התבנית הראשונה שנמצאה": למשתמש יכולות להיות גם תבניות שהוא בנה בעצמו
 // (למשל "נדל\"ן"), וסנכרון שנופל לתוכן היה ממלא אותן בכל הקבוצות שלו.
+const MAX_MEMBER_ROUNDS = 80; // 80 מנות x 50 = עד 4,000 קבוצות
 const SYNCED_TEMPLATE_NAME = "קבוצות מסונכרנות";
 async function syncedTemplate(businessId: string, userId: string) {
   const found = await prisma.groupTemplate.findFirst({

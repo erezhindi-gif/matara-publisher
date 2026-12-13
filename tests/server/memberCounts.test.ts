@@ -4,6 +4,8 @@ import { loginAs, req, resetDb, makeProfile } from "./setup";
 import { prisma } from "@/lib/prisma";
 import * as mc from "@/app/api/extension/groups/member-counts/route";
 import * as sync from "@/app/api/extension/sync/route";
+import * as syncById from "@/app/api/extension/sync/[id]/route";
+import { params } from "./setup";
 
 let A: Awaited<ReturnType<typeof makeProfile>>;
 let B: Awaited<ReturnType<typeof makeProfile>>;
@@ -79,5 +81,48 @@ describe("מספרי חברים - כל פרופיל רק את שלו", () => {
     await sync.POST(req("/api/extension/sync", { method: "POST", body: { profileId: A.profile.id } }));
     expect((await prisma.syncJob.findUnique({ where: { id: m1.id } }))!.status).toBe("pending");
     expect((await prisma.syncJob.findUnique({ where: { id: s1.id } }))!.status).toBe("cancelled");
+  });
+});
+
+describe("ספירה ממשיכה לבד במנות עד שכל הקבוצות נספרו", () => {
+  const report = (P: typeof A, id: string, body: Record<string, unknown>) =>
+    syncById.POST(req(P.ext(`/api/extension/sync/${id}`), { method: "POST", body }), params(id));
+
+  it("מנה שהתקדמה ועדיין חסרות קבוצות - המשימה חוזרת לתור, והמונה מצטבר", async () => {
+    for (let i = 0; i < 120; i++) await prisma.group.create({ data: { fbGroupId: `g${i}`, name: `ק ${i}`, templateId: A.template.id } });
+    const job = await prisma.syncJob.create({ data: { userId: A.user.id, businessId: A.profile.businessId, type: "members", status: "running" } });
+    expect((await list(A)).groups).toHaveLength(50); // מנה של 50
+    // סופרים 50 מתוך ה-122 שחסרות
+    for (let i = 0; i < 50; i++) await save(A, `g${i}`, 100 + i);
+    await report(A, job.id, { status: "running", groupsFound: 50 });
+    const r = await (await report(A, job.id, { status: "done", groupsFound: 50 })).json();
+    expect(r.continues).toBe(true);
+    let j = (await prisma.syncJob.findUnique({ where: { id: job.id } }))!;
+    expect(j.status).toBe("pending");
+    expect(j.groupsFound).toBe(50);
+    // המנה הבאה: המונה ממשיך מ-50
+    await prisma.syncJob.update({ where: { id: job.id }, data: { status: "running" } });
+    await report(A, job.id, { status: "running", groupsFound: 10 });
+    j = (await prisma.syncJob.findUnique({ where: { id: job.id } }))!;
+    expect(j.groupsFound).toBe(60);
+    // B לא הושפע
+    expect(await prisma.syncJob.count({ where: { userId: B.user.id } })).toBe(0);
+  });
+
+  it("מנה שלא התקדמה (קבוצות שאי אפשר לקרוא) - נעצרת, לא רצה לנצח", async () => {
+    const job = await prisma.syncJob.create({ data: { userId: A.user.id, businessId: A.profile.businessId, type: "members", status: "running" } });
+    expect((await (await report(A, job.id, { status: "done", groupsFound: 2 })).json()).continues).toBe(true); // סיבוב ראשון: אין עדיין נקודת השוואה
+    await prisma.syncJob.update({ where: { id: job.id }, data: { status: "running" } });
+    expect((await (await report(A, job.id, { status: "done", groupsFound: 2 })).json()).continues).toBe(false);
+    const j = (await prisma.syncJob.findUnique({ where: { id: job.id } }))!;
+    expect(j.status).toBe("done");
+    expect(j.groupsFound).toBe(4);
+  });
+
+  it("כשהכול נספר - מסתיימת", async () => {
+    await prisma.group.updateMany({ where: { template: { userId: A.user.id } }, data: { memberCount: 10 } });
+    const job = await prisma.syncJob.create({ data: { userId: A.user.id, businessId: A.profile.businessId, type: "members", status: "running" } });
+    expect((await (await report(A, job.id, { status: "done", groupsFound: 3 })).json()).continues).toBe(false);
+    expect((await prisma.syncJob.findUnique({ where: { id: job.id } }))!.status).toBe("done");
   });
 });
