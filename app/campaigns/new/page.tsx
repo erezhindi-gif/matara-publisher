@@ -660,7 +660,7 @@ function NewCampaignForm({ linkDate }: { linkDate: string | null }) {
                   value={form.whatsappMessage}
                   onChange={(e) => setForm({ ...form, whatsappMessage: e.target.value })}
                 />
-                <p className="text-xs text-gray-400 mt-1">הטקסט שיישלח אוטומטית כשמישהו לוחץ על קישור הוואטסאפ בפוסט. ימספר הטלפון נלקח מהפרופיל.</p>
+                <p className="text-xs text-gray-400 mt-1">הטקסט שיישלח אוטומטית כשמישהו לוחץ על קישור הוואטסאפ בפוסט. מספר הטלפון נלקח מהפרופיל. אם משאירים ריק - הקישור קצר (ישר לוואטסאפ, בלי הודעה מוכנה).</p>
               </div>
 
               <div>
