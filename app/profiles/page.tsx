@@ -132,9 +132,12 @@ export default function ProfilesPage() {
           <div className="flex items-center gap-4">
             <h1 className="text-2xl md:text-3xl font-extrabold">פרופילי פייסבוק</h1>
           </div>
-          <button onClick={() => setShowNew(true)} className="brand-gradient hover:opacity-90 text-white rounded-full px-5 py-2.5 text-sm font-semibold transition-opacity">
-            + הוסף פרופיל
-          </button>
+          {/* הוספת פרופיל - מנהל בלבד (גם השרת חוסם משתמש רגיל) */}
+          {isAdmin && (
+            <button onClick={() => setShowNew(true)} data-testid="add-profile" className="brand-gradient hover:opacity-90 text-white rounded-full px-5 py-2.5 text-sm font-semibold transition-opacity">
+              + הוסף פרופיל
+            </button>
+          )}
         </div>
       </div>
 
@@ -162,7 +165,7 @@ export default function ProfilesPage() {
         </div>
 
         {/* New profile form */}
-        {showNew && (
+        {isAdmin && showNew && (
           <div className="bg-white border border-blue-400 rounded-2xl p-5 mb-6 shadow-sm">
             <h2 className="font-semibold mb-4 text-gray-900">פרופיל חדש</h2>
             <div className="space-y-3">
