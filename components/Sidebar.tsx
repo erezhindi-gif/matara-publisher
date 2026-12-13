@@ -47,6 +47,9 @@ export default function Sidebar() {
   const [filter, setFilter] = useState("all");
   const [profiles, setProfiles] = useState<ProfileItem[]>([]);
   const [open, setOpen] = useState(false); // תפריט מלא בטלפון
+  // השם שמוצג: שם הפרופיל (משתמש רגיל). שם הכניסה נשמר ב-session מרגע ההתחברות, אז
+  // אחרי שינוי שם הפרופיל הוא היה ממשיך להציג את השם הישן
+  const [ownName, setOwnName] = useState<string | null>(null);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- קריאה חד-פעמית מ-localStorage (לא זמין בשרת)
@@ -61,6 +64,12 @@ export default function Sidebar() {
     // משתמש רגיל: בחירה שנשארה בדפדפן מאדמין (מחשב משותף) לא תסתיר לו את הנתונים שלו
     if (session?.user && (session.user as { role?: string }).role !== "admin" && getBusinessFilter() !== "all") {
       setBusinessFilter("all");
+    }
+    // משתמש רגיל: מקבל מהשרת רק את הפרופיל שלו - רק בשביל השם שמוצג למטה (לא רשימה)
+    if (session?.user && (session.user as { role?: string }).role !== "admin") {
+      fetch("/api/profiles").then((r) => r.json()).then((data) => {
+        if (Array.isArray(data) && data[0]?.name) setOwnName(String(data[0].name));
+      }).catch(() => {});
     }
     if ((session?.user as { role?: string })?.role === "admin") {
       fetch("/api/profiles").then((r) => r.json()).then((data) => {
@@ -189,10 +198,10 @@ export default function Sidebar() {
 
       <div className="px-4 py-4 border-t border-white/10 flex items-center gap-3">
         <div className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center text-sm font-bold text-white flex-shrink-0">
-          {(session?.user?.name || "?").trim().slice(0, 1)}
+          {(ownName || session?.user?.name || "?").trim().slice(0, 1)}
         </div>
         <div className="flex-1 min-w-0">
-          <div className="text-sm font-medium text-white truncate">{session?.user?.name || "..."}</div>
+          <div className="text-sm font-medium text-white truncate">{ownName || session?.user?.name || "..."}</div>
           <div className="text-xs text-indigo-200/50 truncate">{session?.user?.email}</div>
         </div>
         <button

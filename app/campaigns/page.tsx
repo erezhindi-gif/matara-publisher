@@ -72,7 +72,8 @@ export default function CampaignsPage() {
   const counts = { active: mine.filter((c) => !isFinished(c)).length, finished: mine.filter(isFinished).length };
   const filtered = mine.filter((c) => {
     const matchSearch = !search || c.title.includes(search) || c.content.includes(search);
-    const matchStatus = filterStatus === "all" || liveStatus(c) === filterStatus;
+    const matchStatus = filterStatus === "all"
+      || (filterStatus === "group-active" ? !isFinished(c) : filterStatus === "group-finished" ? isFinished(c) : liveStatus(c) === filterStatus);
     return matchSearch && matchStatus;
   });
   const statusCount = (st: string) => { const n = mine.filter((c) => liveStatus(c) === st).length; return n ? ` (${n})` : ""; };
@@ -130,7 +131,9 @@ export default function CampaignsPage() {
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value)}
           >
-            <option value="all">כל הסטטוסים</option>
+            <option value="all">{`כל הסטטוסים (${mine.length})`}</option>
+            <option value="group-active">{`פעילים ומתוזמנים (${counts.active})`}</option>
+            <option value="group-finished">{`הסתיימו (${counts.finished})`}</option>
             <option value="draft">{`טיוטה${statusCount("draft")}`}</option>
             <option value="scheduled">{`מתוזמן${statusCount("scheduled")}`}</option>
             <option value="queued">{`בתהליך פרסום${statusCount("queued")}`}</option>

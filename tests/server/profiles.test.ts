@@ -96,3 +96,14 @@ describe("פרופיל מושבת או מחוק לא מפרסם", () => {
     expect(await prisma.profile.count({ where: { id: B.profile.id } })).toBe(1);
   });
 });
+
+describe("שינוי שם פרופיל", () => {
+  it("משנה גם את שם המשתמש המקושר - ורק שלו, לא של המנהל ולא של פרופיל אחר", async () => {
+    const r = await profileById.PATCH(req(`/api/profiles/${A.profile.id}`, { method: "PATCH", body: { name: "שירה AI" } }), params(A.profile.id));
+    expect(r.status).toBe(200);
+    expect((await prisma.user.findUnique({ where: { id: A.user.id } }))!.name).toBe("שירה AI");
+    expect((await prisma.user.findUnique({ where: { id: admin.user.id } }))!.name).toBe("User admin");
+    await profileById.PATCH(req(`/api/profiles/${admin.profile.id}`, { method: "PATCH", body: { name: "פרופיל המנהל" } }), params(admin.profile.id));
+    expect((await prisma.user.findUnique({ where: { id: admin.user.id } }))!.name).toBe("User admin");
+  });
+});

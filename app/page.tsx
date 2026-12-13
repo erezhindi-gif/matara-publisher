@@ -6,6 +6,8 @@ import { useSession } from "next-auth/react";
 import HealthPanel from "@/components/HealthPanel";
 import CampaignCard, { type CampaignCardData } from "@/components/CampaignCard";
 import ImageViewer from "@/components/ImageViewer";
+import { forecastAll, israelDayKey } from "@/lib/scheduleForecast";
+import { todayPosts } from "@/lib/todayPosts";
 import { extensionStatus } from "@/lib/extensionStatus";
 import { profileColorMap } from "@/lib/profileColors";
 import { useProfileFilter } from "@/lib/useProfileFilter";
@@ -24,18 +26,20 @@ type CampaignLite = CampaignCardData & {
 const hh = (h: number) => `${String(h % 24).padStart(2, "0")}:00`;
 const QUEUE_PAUSED = ["paused", "draft", "pending_approval", "rejected"];
 
-function nextPostText(p: ProfileRow, queued: number): string {
+// מתי הפוסט הבא באמת יוצא: אותה תחזית של לוח התזמונים (מועד הקמפיין, שעות הפרסום,
+// המרווח והמכסה). קודם הוצג "בדקות הקרובות" גם כשהקמפיין הבא מתוזמן ל-17:00.
+function nextPostText(p: ProfileRow, queued: number, nextStart: Date | null, nowMs: number): string {
   if (!p.isActive) return "הפרופיל מושבת";
   if (queued === 0) return "אין פוסטים בתור";
-  if (p.postsToday >= p.dailyLimit) return "הגיע למכסה היומית - ימשיך מחר";
-  const next = p.nextPostAt ? new Date(p.nextPostAt) : null;
-  if (next && next.getTime() > Date.now()) {
-    const min = Math.max(1, Math.round((next.getTime() - Date.now()) / 60000));
-    return min < 60 ? `הפוסט הבא בעוד ${min} דקות` : `הפוסט הבא בערך ב-${next.toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}`;
-  }
-  const w = p.posting;
-  if (w && !(w.startHour === 0 && w.endHour === 24)) return `הפוסט הבא בדקות הקרובות (בשעות ${hh(w.startHour)}-${hh(w.endHour)})`;
-  return "הפוסט הבא בדקות הקרובות";
+  if (!nextStart) return p.postsToday >= p.dailyLimit ? "הגיע למכסה היומית - ימשיך מחר" : "אין פוסטים בתור";
+  const min = Math.round((nextStart.getTime() - nowMs) / 60000);
+  if (min <= 2) return "הפוסט הבא בדקות הקרובות";
+  if (min < 60) return `הפוסט הבא בעוד ${min} דקות`;
+  const time = nextStart.toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jerusalem" });
+  const day = israelDayKey(nextStart), today = israelDayKey(new Date(nowMs));
+  const tomorrow = israelDayKey(new Date(nowMs + 86400000));
+  const prefix = day === today ? "" : day === tomorrow ? "מחר " : `${nextStart.toLocaleDateString("he-IL", { day: "numeric", month: "numeric", timeZone: "Asia/Jerusalem" })} `;
+  return `הפוסט הבא ${prefix}ב-${time}${p.postsToday >= p.dailyLimit && day !== today ? " (הגיע למכסה היומית)" : ""}`;
 }
 
 // הברכה לפי השעה בדפדפן (שעון ישראל). השרת רץ בשעון אחר, אז בזמן הטעינה מציגים "שלום"
@@ -95,10 +99,9 @@ export default function Home() {
   const picked = isAdmin && pick !== "all" ? pick : null;
   const profiles = picked ? allProfiles.filter((p) => (p.userId || p.id) === picked) : allProfiles;
   const campaigns = picked ? allCampaigns.filter((c) => c.userId === picked) : allCampaigns;
-  const today = new Date().toDateString();
   const weekAgo = loadedAt - 7 * 86400000;
   const posts = campaigns.flatMap((c) => c.posts || []);
-  const publishedToday = posts.filter((p) => p.publishedAt && new Date(p.publishedAt).toDateString() === today).length;
+  const { published: publishedToday, waitingAdmin: waitingAdminToday } = todayPosts(posts, loadedAt || 0);
   // אחוז הצלחה השבוע: מתוך פוסטים שהסתיימו (יצאו או נכשלו) ב-7 הימים האחרונים
   const weekDone = posts.filter((p) => p.createdAt && new Date(p.createdAt).getTime() >= weekAgo && ["published", "pending_admin", "failed"].includes(p.status));
   const weekOk = weekDone.filter((p) => p.status !== "failed").length;
@@ -112,7 +115,19 @@ export default function Home() {
   const pendingApproval = campaigns.filter((c) => c.status === "pending_approval").length;
   const recent = [...campaigns].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 3);
   const colors = profileColorMap(allProfiles.map((p) => p.userId || p.id));
-  const firstName = (session?.user?.name || "").trim().split(/\s+/)[0];
+  // משתמש רגיל: שם הפרופיל שלו (לא שם הכניסה הישן מה-session). אדמין: השם שלו.
+  const ownProfileName = !isAdmin ? allProfiles.find((p) => p.userId === (session?.user as { id?: string })?.id)?.name || allProfiles[0]?.name : null;
+  const displayName = (ownProfileName || session?.user?.name || "").trim();
+  // "שירה AI" -> "שירה AI" (שם קצר נשאר שלם; רק שם ארוך מקוצר לשם הפרטי)
+  const firstName = displayName.split(/\s+/).length <= 2 ? displayName : displayName.split(/\s+/)[0];
+
+  // תחזית לכל פרופיל (רק הקמפיינים שלו) - הפוסט הבא = ההתחלה המוקדמת מבין הקמפיינים שלו
+  const fc = loadedAt ? forecastAll(profiles, campaigns, () => 0, new Date(loadedAt)) : null;
+  const nextStartFor = (uid: string | null) => {
+    if (!fc || !uid) return null;
+    const starts = campaigns.filter((c) => c.userId === uid).map((c) => fc.byCampaign[c.id]?.start).filter((d): d is Date => !!d);
+    return starts.length ? new Date(Math.min(...starts.map((d) => d.getTime()))) : null;
+  };
 
   const kpis = [
     { v: publishedToday, l: "פורסמו היום" },
@@ -130,7 +145,7 @@ export default function Home() {
         <div className="relative">
           <h1 className="text-2xl md:text-3xl font-extrabold">{greet}{firstName ? `, ${firstName}` : ""} 👋</h1>
           <p className="text-white/85 mt-1 text-sm md:text-base">
-            {!loaded ? "טוען..." : publishedToday > 0 ? `המערכת עובדת. ${publishedToday} פוסטים יצאו היום לקבוצות.` : totalQueued > 0 ? `${totalQueued} פוסטים מחכים בתור.` : "אין כרגע פוסטים בתור."}
+            {!loaded ? "טוען..." : publishedToday + waitingAdminToday > 0 ? `המערכת עובדת. היום ${publishedToday === 1 ? "פוסט אחד פורסם" : `${publishedToday} פוסטים פורסמו`} בקבוצות${waitingAdminToday ? ` ועוד ${waitingAdminToday} ממתינים לאישור מנהל הקבוצה` : ""}.` : totalQueued > 0 ? `${totalQueued} פוסטים מחכים בתור.` : "אין כרגע פוסטים בתור."}
           </p>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 md:gap-3 mt-5">
             {kpis.map((k) => (
@@ -189,7 +204,7 @@ export default function Home() {
                   {w && !(w.startHour === 0 && w.endHour === 24) && <span>שעות: <b className="text-slate-900">{hh(w.startHour)}-{hh(w.endHour)}</b></span>}
                 </div>
                 <div className="mt-2 text-[13px] bg-slate-50 rounded-lg px-2.5 py-1.5 text-slate-700">
-                  {p.isActive && ext.ok === false ? "💡 כנראה המחשב כבוי או כרום סגור" : `⏱ ${nextPostText(p, queued)}`}
+                  {p.isActive && ext.ok === false ? "💡 כנראה המחשב כבוי או כרום סגור" : `⏱ ${nextPostText(p, queued, nextStartFor(p.userId), loadedAt)}`}
                 </div>
               </div>
             </div>

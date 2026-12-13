@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useProfileFilter } from "@/lib/useProfileFilter";
 import { liveInfo, liveStatus } from "@/lib/liveStatus";
 import ImageViewer from "@/components/ImageViewer";
+import { todayPosts } from "@/lib/todayPosts";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { useSession } from "next-auth/react";
 import { profileColorMap, type ProfileColor } from "@/lib/profileColors";
@@ -476,7 +477,7 @@ export default function SchedulePage() {
   const limitProfiles = (key: string) => shownProfiles.filter((p) => fc.limitDays[p.userId!]?.includes(key));
 
   // שלב "ממתין לאישור" בוטל (2026-09) - במקומו: כמה פוסטים כבר יצאו היום
-  const publishedToday = byProfile.reduce((n, c) => n + c.posts.filter((p) => p.publishedAt && israelDayKey(new Date(p.publishedAt)) === israelDayKey(new Date(now || 0))).length, 0);
+  const publishedToday = todayPosts(byProfile.flatMap((c) => c.posts), now || 0).published;
   const inRange = days.reduce((n, k) => n + scheduledOn(k).length, 0);
   const scheduledList = filtered.filter((c) => c.scheduledAt).sort(bySchedule);
   const unscheduled = filtered.filter((c) => !c.scheduledAt);

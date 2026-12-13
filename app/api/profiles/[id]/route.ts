@@ -34,6 +34,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   }
 
   const profile = await prisma.profile.update({ where: { id }, data });
+  // שם הפרופיל הוא גם השם של המשתמש המקושר (מה שמוצג בכניסה ובמייל) - אחרת שינוי שם
+  // השאיר את השם הישן במערכת. לא משנים שם של מנהל.
+  if (typeof data.name === "string" && data.name.trim() && existing.userId) {
+    await prisma.user.updateMany({ where: { id: existing.userId, role: { not: "admin" } }, data: { name: data.name.trim() } });
+  }
   return NextResponse.json(profile);
 }
 
