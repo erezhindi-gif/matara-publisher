@@ -59,6 +59,7 @@ export async function POST(req: NextRequest) {
   // אחר בתפריט - התוסף שהריץ את זה תמיד היה זה שמחזיק בטוקן של אותו
   // session.user.id, בלי שום קשר לפרופיל שהוצג ב-UI.
   let userId = sessionUserId;
+  let jobBusinessId: string | undefined = businessId;
   if (profileId) {
     const profile = await prisma.profile.findUnique({ where: { id: profileId } });
     if (!profile) return NextResponse.json({ error: "Profile not found" }, { status: 404 });
@@ -68,7 +69,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
     userId = profile.userId;
+    // העסק נלקח מהפרופיל עצמו, לא ממה שהדפדפן שלח - אחרת אפשר היה להכניס את
+    // הקבוצות המסונכרנות לתבנית תחת עסק של מישהו אחר
+    jobBusinessId = profile.businessId;
   }
+
+  if (!jobBusinessId) return NextResponse.json({ error: "Missing businessId" }, { status: 400 });
 
   const jobType = type === "dedup" ? "dedup" : type === "healthcheck" ? "healthcheck" : "sync";
   // בדיקת תקינות לא מבטלת סנכרון שרץ (ולהפך) - רק משימה מאותו סוג
@@ -78,7 +84,7 @@ export async function POST(req: NextRequest) {
   });
 
   const job = await prisma.syncJob.create({
-    data: { userId, businessId, status: "pending", type: jobType },
+    data: { userId, businessId: jobBusinessId, status: "pending", type: jobType },
   });
 
   return NextResponse.json({ job });
