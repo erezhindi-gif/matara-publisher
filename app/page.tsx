@@ -117,6 +117,7 @@ export default function Home() {
   const colors = profileColorMap(allProfiles.map((p) => p.userId || p.id));
   // משתמש רגיל: שם הפרופיל שלו (לא שם הכניסה הישן מה-session). אדמין: השם שלו.
   const ownProfileName = !isAdmin ? allProfiles.find((p) => p.userId === (session?.user as { id?: string })?.id)?.name || allProfiles[0]?.name : null;
+  const pickedName = picked ? allProfiles.find((p) => (p.userId || p.id) === picked)?.name || null : null;
   const displayName = (ownProfileName || session?.user?.name || "").trim();
   // "שירה AI" -> "שירה AI" (שם קצר נשאר שלם; רק שם ארוך מקוצר לשם הפרטי)
   const firstName = displayName.split(/\s+/).length <= 2 ? displayName : displayName.split(/\s+/)[0];
@@ -143,7 +144,15 @@ export default function Home() {
         <div className="absolute -left-16 -top-20 w-64 h-64 rounded-full bg-white/10" />
         <div className="absolute left-24 -bottom-24 w-48 h-48 rounded-full bg-white/5" />
         <div className="relative">
-          <h1 className="text-2xl md:text-3xl font-extrabold">{greet}{firstName ? `, ${firstName}` : ""} 👋</h1>
+          {/* אדמין שבחר פרופיל: הכותרת היא הפרופיל שמוצג (הנתונים כולם שלו), והברכה למנהל בשורה קטנה */}
+          {pickedName ? (
+            <>
+              <div className="text-white/80 text-sm" data-testid="viewer-line">{greet}{firstName ? `, ${firstName}` : ""} · מציג את הפרופיל</div>
+              <h1 className="text-2xl md:text-3xl font-extrabold" data-testid="picked-title">{pickedName}</h1>
+            </>
+          ) : (
+            <h1 className="text-2xl md:text-3xl font-extrabold">{greet}{firstName ? `, ${firstName}` : ""} 👋</h1>
+          )}
           <p className="text-white/85 mt-1 text-sm md:text-base">
             {!loaded ? "טוען..." : publishedToday + waitingAdminToday > 0 ? `המערכת עובדת. היום ${publishedToday === 1 ? "פוסט אחד פורסם" : `${publishedToday} פוסטים פורסמו`} בקבוצות${waitingAdminToday ? ` ועוד ${waitingAdminToday} ממתינים לאישור מנהל הקבוצה` : ""}.` : totalQueued > 0 ? `${totalQueued} פוסטים מחכים בתור.` : "אין כרגע פוסטים בתור."}
           </p>
