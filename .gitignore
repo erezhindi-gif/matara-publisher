@@ -56,3 +56,4 @@ matara-logs.txt
 
 # קובצי גיבוי git מקומיים
 *.bundle
+matara-extension-*.zip
