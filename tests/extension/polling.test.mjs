@@ -38,7 +38,7 @@ describe("תדירות פניות לשרת", () => {
     await h.ext.tick();
     expect(count("/api/extension/sync")).toBe(1);
     const c = h.calls.find((x) => x.path === "/api/extension/sync");
-    expect(c.query.caps).toBe("health");
+    expect(c.query.caps).toBe("health,members");
   });
 
   it("שרת ישן (בלי syncPending) - חוזרים לבדיקה כל 5 דקות כמו קודם", async () => {

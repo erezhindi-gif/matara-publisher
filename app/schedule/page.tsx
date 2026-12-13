@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useProfileFilter } from "@/lib/useProfileFilter";
 import { liveInfo, liveStatus } from "@/lib/liveStatus";
+import ImageViewer from "@/components/ImageViewer";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { useSession } from "next-auth/react";
 import { profileColorMap, type ProfileColor } from "@/lib/profileColors";
@@ -220,6 +221,7 @@ function QuickView({ c, line, ownerName, todayKey, onClose, onChanged, onDeleted
   const [busy, setBusy] = useState<string | null>(null);
   const [when, setWhen] = useState(c.scheduledAt ? toIsraelLocal(c.scheduledAt) : "");
   const [askDelete, setAskDelete] = useState(false);
+  const [zoom, setZoom] = useState<string | null>(null);
   const [askCancel, setAskCancel] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const info = liveInfo(c);
@@ -257,13 +259,18 @@ function QuickView({ c, line, ownerName, todayKey, onClose, onChanged, onDeleted
   }
 
   return (
+    <>
+    <ImageViewer src={zoom} onClose={() => setZoom(null)} />
     <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end md:items-center justify-center md:p-6" dir="rtl" onClick={onClose}>
       <div role="dialog" aria-modal="true" data-testid="quick-view" onClick={(e) => e.stopPropagation()}
         className="bg-white w-full md:max-w-lg max-h-[88vh] overflow-y-auto rounded-t-3xl md:rounded-3xl shadow-2xl">
         <div className="p-5 border-b border-slate-100 flex gap-3 items-start">
           {image && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={image} alt="" className="w-16 h-16 rounded-xl object-cover flex-shrink-0" />
+            <button type="button" onClick={() => setZoom(image)} title="פתיחת התמונה בגודל מלא" data-testid="quick-image"
+              className="flex-shrink-0 cursor-zoom-in">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={image} alt="" className="w-24 h-24 rounded-xl object-cover" />
+            </button>
           )}
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
@@ -338,6 +345,7 @@ function QuickView({ c, line, ownerName, todayKey, onClose, onChanged, onDeleted
           ...(!finished && pending > 0 ? ["הקמפיין פעיל - הפרסום ייעצר וכל מה שממתין בתור לא ייצא."] : [])]}
         confirmText="כן, למחוק" onCancel={() => setAskDelete(false)} onConfirm={doDelete} />
     </div>
+    </>
   );
 }
 

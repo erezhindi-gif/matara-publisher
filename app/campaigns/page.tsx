@@ -6,15 +6,12 @@ import { useProfileFilter } from "@/lib/useProfileFilter";
 import { liveStatus } from "@/lib/liveStatus";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import CampaignCard from "@/components/CampaignCard";
+import ImageViewer from "@/components/ImageViewer";
 import { useSession } from "next-auth/react";
 import { profileColorMap } from "@/lib/profileColors";
 
-// "פעילים ומתוזמנים" מול "הסתיימו" - כדי שהישנים לא יתערבבו עם מה שרץ עכשיו
+// מה נחשב "הסתיים" (לספירה בכותרת ולאזהרת מחיקה). הרשימה מציגה הכול - מסננים בבורר הסטטוס
 const FINISHED = ["done", "partial", "failed", "cancelled"];
-const STATUS_TAB: Record<string, "active" | "finished"> = {
-  draft: "active", pending_approval: "active", scheduled: "active", queued: "active", paused: "active",
-  done: "finished", partial: "finished", failed: "finished", cancelled: "finished",
-};
 
 type Campaign = {
   id: string;
@@ -47,12 +44,6 @@ export default function CampaignsPage() {
   const colors = profileColorMap(profiles.map((p) => p.userId));
   const profileName = (uid: string | null) => profiles.find((p) => p.userId && p.userId === uid)?.name;
 
-  useEffect(() => {
-    if (!fullImage) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setFullImage(null); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [fullImage]);
   const businessFilter = useProfileFilter();
   const [now, setNow] = useState(0); // זמן הטעינה - ל"חדש" (לא Date.now() בזמן ציור)
 
@@ -68,7 +59,6 @@ export default function CampaignsPage() {
     return () => clearInterval(interval);
   }, []);
 
-  const [tab, setTab] = useState<"active" | "finished">("active");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [toDelete, setToDelete] = useState<Campaign[] | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -83,9 +73,9 @@ export default function CampaignsPage() {
   const filtered = mine.filter((c) => {
     const matchSearch = !search || c.title.includes(search) || c.content.includes(search);
     const matchStatus = filterStatus === "all" || liveStatus(c) === filterStatus;
-    const matchTab = (tab === "finished") === isFinished(c);
-    return matchSearch && matchStatus && matchTab;
+    return matchSearch && matchStatus;
   });
+  const statusCount = (st: string) => { const n = mine.filter((c) => liveStatus(c) === st).length; return n ? ` (${n})` : ""; };
   const isNew = (c: Campaign) => now > 0 && now - new Date(c.createdAt).getTime() < 86400000;
   const shownSelected = filtered.filter((c) => selected.has(c.id));
   const allShownSelected = filtered.length > 0 && shownSelected.length === filtered.length;
@@ -94,7 +84,7 @@ export default function CampaignsPage() {
     setSelected((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   }
   function selectAllShown() {
-    // "בחר הכול" בוחר רק את מה שמוצג עכשיו (אחרי לשונית, סטטוס וחיפוש)
+    // "בחר הכול" בוחר רק את מה שמוצג עכשיו (אחרי סטטוס וחיפוש)
     setSelected(allShownSelected ? new Set() : new Set(filtered.map((c) => c.id)));
   }
   async function confirmDelete() {
@@ -119,7 +109,7 @@ export default function CampaignsPage() {
         <div className="flex items-center justify-between mb-5">
           <div>
             <h1 className="text-2xl md:text-3xl font-extrabold">קמפיינים</h1>
-            <p className="text-sm text-slate-500 mt-1">{loading ? "טוען..." : `${mine.length} קמפיינים · ${counts.active} פעילים`}</p>
+            <p className="text-sm text-slate-500 mt-1">{loading ? "טוען..." : `${mine.length} קמפיינים · ${counts.active} פעילים ומתוזמנים · ${counts.finished} הסתיימו`}</p>
           </div>
           <Link href="/campaigns/new" className="hidden md:inline-flex bg-gradient-to-l from-cyan-400 to-purple-500 hover:opacity-90 text-white rounded-xl px-5 py-2.5 text-sm font-bold shadow-lg shadow-purple-500/30 transition-opacity">
             + קמפיין חדש
@@ -138,29 +128,18 @@ export default function CampaignsPage() {
           <select
             className="bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm shadow-sm focus:outline-none"
             value={filterStatus}
-            onChange={(e) => { setFilterStatus(e.target.value); if (STATUS_TAB[e.target.value]) setTab(STATUS_TAB[e.target.value]); }}
+            onChange={(e) => setFilterStatus(e.target.value)}
           >
             <option value="all">כל הסטטוסים</option>
-            <option value="draft">טיוטה</option>
-            <option value="scheduled">מתוזמן</option>
-            <option value="queued">בתהליך פרסום</option>
-            <option value="done">הושלם</option>
-            <option value="partial">הושלם עם תקלות</option>
-            <option value="failed">נכשל</option>
-            <option value="cancelled">בוטל</option>
-            <option value="paused">מושהה</option>
+            <option value="draft">{`טיוטה${statusCount("draft")}`}</option>
+            <option value="scheduled">{`מתוזמן${statusCount("scheduled")}`}</option>
+            <option value="queued">{`בתהליך פרסום${statusCount("queued")}`}</option>
+            <option value="done">{`הושלם${statusCount("done")}`}</option>
+            <option value="partial">{`הושלם עם תקלות${statusCount("partial")}`}</option>
+            <option value="failed">{`נכשל${statusCount("failed")}`}</option>
+            <option value="cancelled">{`בוטל${statusCount("cancelled")}`}</option>
+            <option value="paused">{`מושהה${statusCount("paused")}`}</option>
           </select>
-        </div>
-
-        {/* לשוניות: מה שרץ עכשיו מול מה שהסתיים */}
-        <div className="flex gap-2 mb-4" role="tablist">
-          {([["active", "פעילים ומתוזמנים"], ["finished", "הסתיימו"]] as const).map(([k, label]) => (
-            <button key={k} type="button" role="tab" aria-selected={tab === k} data-testid={`tab-${k}`}
-              onClick={() => { setTab(k); setFilterStatus("all"); }}
-              className={`px-4 py-2 rounded-xl text-sm font-bold transition-colors ${tab === k ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/30" : "bg-white text-slate-600 border border-slate-200 hover:border-indigo-300"}`}>
-              {label} <span className={`mr-1 text-xs ${tab === k ? "text-white/80" : "text-slate-400"}`}>{counts[k]}</span>
-            </button>
-          ))}
         </div>
 
         {!loading && filtered.length > 0 && (
@@ -187,8 +166,8 @@ export default function CampaignsPage() {
         {!loading && filtered.length === 0 && (
           <div className="text-center text-gray-400 py-20">
             <div className="text-5xl mb-4">📋</div>
-            <p>{search || filterStatus !== "all" ? "לא נמצאו קמפיינים" : tab === "finished" ? "אין עדיין קמפיינים שהסתיימו" : counts.finished > 0 ? "אין כרגע קמפיינים פעילים" : "אין קמפיינים עדיין"}</p>
-            {!search && tab === "active" && (
+            <p>{search || filterStatus !== "all" ? "לא נמצאו קמפיינים" : "אין קמפיינים עדיין"}</p>
+            {!search && filterStatus === "all" && (
               <Link href="/campaigns/new" className="text-blue-500 hover:underline mt-2 inline-block text-sm">
                 צור קמפיין ראשון
               </Link>
@@ -228,24 +207,7 @@ export default function CampaignsPage() {
         onConfirm={confirmDelete}
         onCancel={() => setToDelete(null)}
       />
-      {/* תמונה בגודל מלא */}
-      {fullImage && (
-        <div
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-6 cursor-zoom-out"
-          onClick={() => setFullImage(null)}
-        >
-          <button
-            type="button"
-            onClick={() => setFullImage(null)}
-            className="absolute top-4 left-4 bg-white/90 hover:bg-white text-gray-800 rounded-full w-10 h-10 text-xl"
-            aria-label="סגירה"
-          >
-            ✕
-          </button>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={fullImage} alt="תמונת הקמפיין" className="max-w-full max-h-full object-contain rounded-lg shadow-2xl" />
-        </div>
-      )}
+      <ImageViewer src={fullImage} onClose={() => setFullImage(null)} />
     </main>
   );
 }

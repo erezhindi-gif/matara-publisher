@@ -29,9 +29,11 @@ export async function GET(req: NextRequest) {
   const job = await prisma.$transaction(async (tx) => {
     // תוסף ישן לא מכיר "healthcheck" (היה מריץ במקומה סנכרון מלא) - מקבל משימה כזו
     // רק תוסף שמצהיר שהוא תומך (caps=health, מגרסה 2.60.0)
-    const supportsHealth = (req.nextUrl.searchParams.get("caps") || "").split(",").includes("health");
+    // וכך גם "members" (עדכון מספרי חברים, מגרסה 2.63.0) - תוסף ישן היה מריץ במקומה סנכרון מלא
+    const caps = (req.nextUrl.searchParams.get("caps") || "").split(",");
+    const unsupported = [...(caps.includes("health") ? [] : ["healthcheck"]), ...(caps.includes("members") ? [] : ["members"])];
     const pending = await tx.syncJob.findFirst({
-      where: { userId: user.id, status: "pending", ...(supportsHealth ? {} : { type: { not: "healthcheck" } }) },
+      where: { userId: user.id, status: "pending", ...(unsupported.length ? { type: { notIn: unsupported } } : {}) },
       orderBy: { createdAt: "asc" },
     });
     if (!pending) return null;
@@ -76,10 +78,12 @@ export async function POST(req: NextRequest) {
 
   if (!jobBusinessId) return NextResponse.json({ error: "Missing businessId" }, { status: 400 });
 
-  const jobType = type === "dedup" ? "dedup" : type === "healthcheck" ? "healthcheck" : "sync";
-  // בדיקת תקינות לא מבטלת סנכרון שרץ (ולהפך) - רק משימה מאותו סוג
+  const jobType = type === "dedup" ? "dedup" : type === "healthcheck" ? "healthcheck" : type === "members" ? "members" : "sync";
+  // בדיקת תקינות / עדכון מספרי חברים לא מבטלים סנכרון שרץ (ולהפך) - רק משימה מאותו סוג.
+  // סנכרון וניקוי כפילויות מבטלים זה את זה (שניהם עובדים על אותה רשימת קבוצות).
+  const SEPARATE = ["healthcheck", "members"];
   await prisma.syncJob.updateMany({
-    where: { userId, status: { in: ["pending", "running"] }, type: jobType === "healthcheck" ? "healthcheck" : { not: "healthcheck" } },
+    where: { userId, status: { in: ["pending", "running"] }, type: SEPARATE.includes(jobType) ? jobType : { notIn: [...SEPARATE, "heartbeat", "failure_alert", "group_alias"] } },
     data: { status: "cancelled" },
   });
 

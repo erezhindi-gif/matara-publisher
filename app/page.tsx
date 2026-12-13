@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useSession } from "next-auth/react";
 import HealthPanel from "@/components/HealthPanel";
 import CampaignCard, { type CampaignCardData } from "@/components/CampaignCard";
+import ImageViewer from "@/components/ImageViewer";
 import { extensionStatus } from "@/lib/extensionStatus";
 import { profileColorMap } from "@/lib/profileColors";
 import { useProfileFilter } from "@/lib/useProfileFilter";
@@ -37,6 +38,11 @@ function nextPostText(p: ProfileRow, queued: number): string {
   return "הפוסט הבא בדקות הקרובות";
 }
 
+// הברכה לפי השעה בדפדפן (שעון ישראל). השרת רץ בשעון אחר, אז בזמן הטעינה מציגים "שלום"
+// ורק בדפדפן מחליפים - אחרת הברכה של השרת לא תאמה לדפדפן (שגיאת React 418 בדף הבית).
+const noSubscribe = () => () => {};
+function useGreeting() { return useSyncExternalStore(noSubscribe, greeting, () => "שלום"); }
+
 function greeting() {
   const h = new Date().getHours();
   return h < 5 ? "לילה טוב" : h < 12 ? "בוקר טוב" : h < 17 ? "צהריים טובים" : h < 21 ? "ערב טוב" : "לילה טוב";
@@ -61,6 +67,8 @@ export default function Home() {
   const { data: session } = useSession();
   const [allProfiles, setProfiles] = useState<ProfileRow[]>([]);
   const [allCampaigns, setCampaigns] = useState<CampaignLite[]>([]);
+  const [fullImage, setFullImage] = useState<string | null>(null);
+  const greet = useGreeting();
   const pick = useProfileFilter();
   const [loaded, setLoaded] = useState(false);
   const [loadedAt, setLoadedAt] = useState(0); // זמן הטעינה - לא Date.now() בזמן ציור
@@ -120,7 +128,7 @@ export default function Home() {
         <div className="absolute -left-16 -top-20 w-64 h-64 rounded-full bg-white/10" />
         <div className="absolute left-24 -bottom-24 w-48 h-48 rounded-full bg-white/5" />
         <div className="relative">
-          <h1 className="text-2xl md:text-3xl font-extrabold">{greeting()}{firstName ? `, ${firstName}` : ""} 👋</h1>
+          <h1 className="text-2xl md:text-3xl font-extrabold">{greet}{firstName ? `, ${firstName}` : ""} 👋</h1>
           <p className="text-white/85 mt-1 text-sm md:text-base">
             {!loaded ? "טוען..." : publishedToday > 0 ? `המערכת עובדת. ${publishedToday} פוסטים יצאו היום לקבוצות.` : totalQueued > 0 ? `${totalQueued} פוסטים מחכים בתור.` : "אין כרגע פוסטים בתור."}
           </p>
@@ -197,13 +205,14 @@ export default function Home() {
           </div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {recent.map((c) => (
-              <CampaignCard key={c.id} c={c}
+              <CampaignCard key={c.id} c={c} onImage={setFullImage}
                 color={c.userId ? colors[c.userId] : undefined}
                 ownerName={isAdmin && !picked && c.userId ? allProfiles.find((p) => p.userId === c.userId)?.name : undefined} />
             ))}
           </div>
         </>
       )}
+      <ImageViewer src={fullImage} onClose={() => setFullImage(null)} />
     </div>
   );
 }

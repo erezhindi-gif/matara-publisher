@@ -59,7 +59,7 @@ export default function SyncPage() {
     return () => clearInterval(pollRef.current!);
   }, [jobId]);
 
-  async function startSync(type: "sync" | "dedup" | "healthcheck" = "sync") {
+  async function startSync(type: "sync" | "dedup" | "healthcheck" | "members" = "sync") {
     const profile = profiles.find((p) => p.id === selectedProfileId);
     if (!profile) return;
     setError(null);
@@ -136,6 +136,16 @@ export default function SyncPage() {
           {isRunning && jobType === "dedup" ? "מנקה כפילויות..." : "נקה כפילויות (חד פעמי, יכול לקחת עד שעה)"}
         </button>
 
+        {/* מספרי חברים - פותח את עמוד כל קבוצה (בלי לפרסם) ושומר כמה חברים יש בה */}
+        <button
+          onClick={() => startSync("members")}
+          disabled={isRunning || !selectedProfileId}
+          data-testid="start-members"
+          className="w-full mt-3 bg-white border border-gray-300 hover:bg-gray-50 disabled:opacity-50 rounded-2xl p-3 font-medium text-gray-700 transition-all"
+        >
+          {isRunning && jobType === "members" ? "סופר חברים..." : "👥 עדכון מספרי חברים בקבוצות (לא מפרסם כלום)"}
+        </button>
+
         {/* בדיקת תקינות - פותח קבוצה ובודק שהכלים לפרסום עדיין במקום, בלי לפרסם */}
         <button
           onClick={() => startSync("healthcheck")}
@@ -162,13 +172,15 @@ export default function SyncPage() {
             {(jobStatus === "pending" || jobStatus === "running") && (
               <div>
                 <div className="text-2xl mb-2 animate-spin inline-block">⟳</div>
-                <div className="font-semibold text-blue-800">{jobType === "dedup" ? "בודק כפילויות..." : jobType === "healthcheck" ? "בודק את חלון הפרסום בפייסבוק..." : "סורק קבוצות..."}</div>
+                <div className="font-semibold text-blue-800">{jobType === "dedup" ? "בודק כפילויות..." : jobType === "members" ? "סופר חברים בקבוצות..." : jobType === "healthcheck" ? "בודק את חלון הפרסום בפייסבוק..." : "סורק קבוצות..."}</div>
                 {groupsFound > 0 && (
                   <div className="text-3xl font-bold text-blue-700 mt-2">{groupsFound}</div>
                 )}
                 <div className="text-sm text-blue-600 mt-1">
                   {jobType === "dedup"
                     ? (groupsFound > 0 ? "זוגות נבדקו עד כה" : "פייסבוק נפתח ברקע")
+                    : jobType === "members"
+                    ? (groupsFound > 0 ? "קבוצות נספרו עד כה" : "פייסבוק נפתח ברקע")
                     : (groupsFound > 0 ? "קבוצות נמצאו עד כה" : "פייסבוק נפתח ברקע")}
                 </div>
               </div>
@@ -176,7 +188,7 @@ export default function SyncPage() {
             {jobStatus === "done" && (
               <div>
                 <div className="text-4xl mb-2">✅</div>
-                <div className="font-semibold text-green-800">{jobType === "dedup" ? "ניקוי הכפילויות הושלם!" : jobType === "healthcheck" ? "הכול תקין - הפרסום אמור לעבוד" : "סנכרון הושלם!"}</div>
+                <div className="font-semibold text-green-800">{jobType === "dedup" ? "ניקוי הכפילויות הושלם!" : jobType === "members" ? "מספרי החברים עודכנו!" : jobType === "healthcheck" ? "הכול תקין - הפרסום אמור לעבוד" : "סנכרון הושלם!"}</div>
                 {jobType === "sync" && groupCount && <div className="text-green-700 mt-1">{groupCount} קבוצות נוספו למערכת</div>}
                 <Link href="/templates" className="block mt-3 text-blue-600 hover:underline text-sm">
                   צפה בקבוצות ←
@@ -186,7 +198,7 @@ export default function SyncPage() {
             {jobStatus === "failed" && (
               <div>
                 <div className="text-4xl mb-2">❌</div>
-                <div className="font-semibold text-red-800">{jobType === "healthcheck" ? "בדיקת התקינות מצאה בעיה" : "הסנכרון נכשל"}</div>
+                <div className="font-semibold text-red-800">{jobType === "healthcheck" ? "בדיקת התקינות מצאה בעיה" : jobType === "members" ? "עדכון מספרי החברים נכשל" : "הסנכרון נכשל"}</div>
                 {error && <div className="text-red-600 text-sm mt-1">{error}</div>}
                 <div className="text-sm text-red-500 mt-2">ודא שהתוסף מותקן ופייסבוק פתוח</div>
               </div>

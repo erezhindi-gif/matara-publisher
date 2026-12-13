@@ -197,10 +197,11 @@ async function tick() {
       const syncDue = syncPending === true || now - (st.lastSyncAt || 0) >= syncEveryMin * 60000 - 10000;
       if (syncDue) {
         await chrome.storage.local.set({ lastSyncAt: now, syncPending: false });
-        const syncRes = await apiFetch(`${API_BASE}/api/extension/sync?token=${apiToken}&deviceId=${deviceId || ""}&caps=health`);
+        const syncRes = await apiFetch(`${API_BASE}/api/extension/sync?token=${apiToken}&deviceId=${deviceId || ""}&caps=health,members`);
         if (syncRes.ok) {
           const { job, user: syncUser } = await syncRes.json();
           if (job && job.type === "dedup") await mergeDuplicateGroups(job, apiToken, deviceId, syncUser);
+          else if (job && job.type === "members") await fetchMemberCounts(job, apiToken, deviceId, syncUser);
           else if (job && job.type === "healthcheck") { await chrome.storage.local.set({ lastHealthAt: Date.now() }); await runHealthCheck(apiToken, deviceId, job); }
           else if (job) await syncGroups(job, apiToken, deviceId, syncUser);
         }
@@ -1072,6 +1073,85 @@ async function mergeDuplicateGroups(job, token, deviceId, expectedUser) {
     if (tabId) {
       // נווט ל-about:blank לפני שסוגרים - dialogListener עדיין פעיל, אז כל
       // beforeunload שנפתח כתוצאה מהניווט נדחה אוטומטית מיד (ראה publishPost)
+      try { await new Promise((resolve) => chrome.debugger.sendCommand({ tabId }, "Page.navigate", { url: "about:blank" }, resolve)); } catch {}
+      await sleep(2000);
+    }
+    detachDialogAutoAccept(dialogListener);
+    try { await new Promise((resolve) => chrome.debugger.detach({ tabId }, resolve)); } catch {}
+    if (tabId) chrome.tabs.remove(tabId);
+  }
+}
+
+// עדכון מספרי חברים (משימת "members" מדף סנכרון הקבוצות, מגרסה 2.63.0): פותח את עמוד
+// כל קבוצה שעוד אין לה מספר (השרת מחזיר עד 150, קודם קבוצות של קמפיינים פעילים), קורא
+// "X חברים" מהעמוד ושומר. לא מפרסם ולא לוחץ על כלום. אותו מבנה בדיוק כמו
+// mergeDuplicateGroups: בדיקת זהות, מגן beforeunload, טאב ברקע עם polling סבלני,
+// קבוצה שנכשלה מדלגת רק על עצמה, וקצב אנושי (4-7 שניות, דקה הפסקה כל 50).
+async function waitForPageMemberCount(tabId, maxWaitMs = 8000, intervalMs = 800) {
+  const deadline = Date.now() + maxWaitMs;
+  while (Date.now() < deadline) {
+    const r = await chrome.scripting.executeScript({ target: { tabId }, func: pageMemberCount });
+    const n = parseMemberCount(r?.[0]?.result);
+    if (n) return n;
+    await sleep(intervalMs);
+  }
+  return null;
+}
+
+async function fetchMemberCounts(job, token, deviceId, expectedUser) {
+  let tabId = null;
+  let dialogListener = null;
+  const keepAlive = setInterval(() => { chrome.storage.local.get("deviceId", () => {}); }, 20000);
+  const report = (body) => apiFetch(`${API_BASE}/api/extension/sync/${job.id}?token=${token}&deviceId=${deviceId || ""}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  try {
+    const res = await apiFetch(`${API_BASE}/api/extension/groups/member-counts?token=${token}&deviceId=${deviceId || ""}`);
+    if (!res.ok) throw new Error("שגיאה בטעינת רשימת הקבוצות לספירה");
+    const { groups } = await res.json();
+
+    const tab = await new Promise((resolve) => chrome.tabs.create({ url: "https://www.facebook.com/", active: false }, resolve));
+    tabId = tab.id;
+    await sleep(3000);
+    await new Promise((resolve) => chrome.debugger.attach({ tabId }, "1.3", resolve));
+    dialogListener = await attachDialogAutoAccept(tabId);
+
+    const wrongUser = await detectWrongNavUser(tabId, expectedUser);
+    if (wrongUser) throw new Error(`חסימת זהות בספירת חברים: צפוי "${expectedUser.name}" אך זוהה "${wrongUser}" - הפעולה נעצרה`);
+
+    let found = 0, processed = 0;
+    for (const g of groups || []) {
+      try {
+        await chrome.scripting.executeScript({ target: { tabId }, func: (id) => { location.href = `https://www.facebook.com/groups/${id}`; }, args: [g.fbGroupId] });
+        await sleep(1500);
+        const n = await waitForPageMemberCount(tabId);
+        if (n) {
+          found++;
+          await apiFetch(`${API_BASE}/api/extension/groups/member-counts?token=${token}&deviceId=${deviceId || ""}`, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ fbGroupId: g.fbGroupId, memberCount: n }),
+          }).catch(() => {});
+        }
+      } catch {
+        try { await chrome.scripting.executeScript({ target: { tabId }, func: () => { location.href = "https://www.facebook.com/"; } }); await sleep(3000); } catch {}
+      }
+      processed++;
+      await report({ status: "running", groupsFound: processed }).catch(() => {});
+      await sleep(4000 + Math.random() * 3000);
+      if (processed % 50 === 0) await sleep(60000);
+    }
+
+    await report({ status: "done", groupsFound: processed });
+    chrome.notifications.create({
+      type: "basic", iconUrl: "icon48.png",
+      title: "מספרי החברים עודכנו",
+      message: `נספרו ${found} מתוך ${processed} קבוצות`,
+    });
+  } catch (err) {
+    await report({ status: "failed", error: err.message }).catch(() => {});
+  } finally {
+    clearInterval(keepAlive);
+    if (tabId) {
       try { await new Promise((resolve) => chrome.debugger.sendCommand({ tabId }, "Page.navigate", { url: "about:blank" }, resolve)); } catch {}
       await sleep(2000);
     }

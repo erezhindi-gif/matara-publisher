@@ -36,6 +36,22 @@ export function CampaignResults({ posts, onRetryFailed, memberCounts }: { posts:
         <div className="bg-gray-50 rounded-xl p-2"><div className="text-lg font-bold text-gray-600">{s.queue}</div><div className="text-xs text-gray-500">בתור</div></div>
       </div>
 
+      {memberCounts && (() => {
+        // לכמה אנשים זה מגיע: סכום החברים בקבוצות שפורסם בהן, ובכל קבוצות הקמפיין
+        const n = (p: PostRow) => memberCounts[p.fbGroupId] || 0;
+        const reached = posts.filter((p) => p.status === "published" || p.status === "pending_admin").reduce((a, p) => a + n(p), 0);
+        const total = posts.reduce((a, p) => a + n(p), 0);
+        const known = posts.filter((p) => n(p) > 0).length;
+        return (
+          <div className="bg-indigo-50 text-indigo-800 rounded-xl px-3 py-2 mb-3 text-sm" data-testid="reach">
+            {known === 0
+              ? <span className="text-indigo-500">👥 מספרי החברים עוד לא ידועים - אפשר לעדכן בדף &quot;סנכרון קבוצות&quot;</span>
+              : <>👥 <b>{reached.toLocaleString("he-IL")}</b> אנשים בקבוצות שפורסם בהן · <b>{total.toLocaleString("he-IL")}</b> בכל קבוצות הקמפיין
+                  {known < posts.length && <span className="text-indigo-500"> (ידוע ל-{known} מתוך {posts.length} קבוצות)</span>}</>}
+          </div>
+        );
+      })()}
+
       <div className="flex gap-1 mb-3 flex-wrap">
         {FILTERS.map((f) => (
           <button key={f.key} onClick={() => setFilter(f.key)}
