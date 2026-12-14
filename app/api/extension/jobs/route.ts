@@ -3,12 +3,15 @@ import { validateApiToken, extToken, extDeviceId } from "@/lib/apiToken";
 import { getProfileWithRollingReset } from "@/lib/profileLimit";
 import { NextRequest, NextResponse } from "next/server";
 import { extensionPulse } from "@/lib/extensionPulse";
+import { tooSoon } from "@/lib/rateGate";
 import { parsePosting, secondsUntilWindow, randomGapMs } from "@/lib/postingWindow";
 import { isWhatsappUrl, shortWaLink } from "@/lib/waShort";
 
 export async function GET(req: NextRequest) {
   const token = extToken(req);
   const deviceId = extDeviceId(req);
+  // תוסף ישן שפונה מהר מדי - תשובה ריקה בלי לגעת ב-DB
+  if (tooSoon(`jobs:${deviceId || token}`, 50_000)) return NextResponse.json({ posts: [], throttled: true });
 
   const auth = await validateApiToken(token, deviceId);
   if ("error" in auth) return auth.error;
