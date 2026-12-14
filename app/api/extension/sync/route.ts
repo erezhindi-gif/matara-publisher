@@ -3,13 +3,9 @@ import { validateApiToken, extToken, extDeviceId } from "@/lib/apiToken";
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { tooSoon } from "@/lib/rateGate";
-
 export async function GET(req: NextRequest) {
   const token = extToken(req);
   const deviceId = extDeviceId(req);
-  // תוסף ישן שפונה מהר מדי - תשובה ריקה בלי לגעת ב-DB
-  if (tooSoon(`sync:${deviceId || token}`, 4 * 60_000)) return NextResponse.json({ job: null, throttled: true });
 
   const auth = await validateApiToken(token, deviceId);
   if ("error" in auth) return auth.error;

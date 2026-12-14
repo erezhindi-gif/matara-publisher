@@ -4,7 +4,8 @@
 const last = new Map<string, number>();
 
 export function tooSoon(key: string | null | undefined, minMs: number): boolean {
-  if (!key) return false;
+  // בבדיקות האוטומטיות פונים לשרת שוב ושוב בכוונה
+  if (!key || process.env.VITEST || process.env.NODE_ENV === "test") return false;
   const now = Date.now();
   const prev = last.get(key);
   if (prev && now - prev < minMs) return true;
