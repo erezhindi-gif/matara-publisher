@@ -42,7 +42,13 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status === "complete" && tab.url?.includes("matara-publisher.vercel.app")) {
-    autoLogin();
+    // לא בכל טעינת דף: אם יש טוקן - רענון לכל היותר פעם ב-10 דקות
+    chrome.storage.local.get(["apiToken", "lastSiteLoginAt"]).then(({ apiToken, lastSiteLoginAt }) => {
+      const now = Date.now();
+      if (apiToken && now - (lastSiteLoginAt || 0) < 10 * 60 * 1000) return;
+      chrome.storage.local.set({ lastSiteLoginAt: now });
+      autoLogin();
+    });
   }
 });
 
@@ -148,11 +154,14 @@ async function tick() {
   try {
     // המונים נשמרים ב-storage: ה-service worker נסגר בין alarm ל-alarm ומשתנים בזיכרון מתאפסים
     const now = Date.now();
-    const st = await chrome.storage.local.get(["idleTicks", "lastJobsAt", "lastSyncAt", "nextJobsAt", "syncPending"]);
+    const st = await chrome.storage.local.get(["idleTicks", "lastJobsAt", "lastSyncAt", "nextJobsAt", "syncPending", "lastLoginTryAt"]);
     let idleTicks = st.idleTicks || 0;
     // טוקן מתחדש ממילא כשנכנסים לאתר (onUpdated) - כאן רק אם חסר
     let { apiToken, deviceId } = await chrome.storage.local.get(["apiToken", "deviceId"]);
-    if (!apiToken) {
+    // 2026-12: מחשב שלא מחובר לאתר קרא ל-token כל דקה ונכשל (1.8K פניות ב-12 שעות).
+    // עכשיו: ניסיון פעם ב-30 דקות. כניסה לאתר (onUpdated) עדיין מחברת מיד.
+    if (!apiToken && now - (st.lastLoginTryAt || 0) >= 30 * 60 * 1000) {
+      await chrome.storage.local.set({ lastLoginTryAt: now });
       await autoLogin();
       ({ apiToken, deviceId } = await chrome.storage.local.get(["apiToken", "deviceId"]));
     }
