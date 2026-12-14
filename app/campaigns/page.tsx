@@ -102,7 +102,22 @@ export default function CampaignsPage() {
     setDeleting(false); setToDelete(null);
     if (failed.length) setDeleteError(`לא הצלחתי למחוק: ${failed.join(", ")}`);
   }
-  const activeInDelete = (toDelete || []).filter((c) => !isFinished(c)).length;
+  // השהיה/המשך לכמה קמפיינים יחד. קמפיין מושהה לא נשלח לתוסף (jobs מסנן paused)
+  const [pausing, setPausing] = useState(false);
+  async function setStatusMany(list: Campaign[], status: "paused" | "approved") {
+    setPausing(true); setDeleteError(null);
+    const failed: string[] = [];
+    for (const c of list) {
+      const r = await fetch(`/api/campaigns/${c.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) }).catch(() => null);
+      if (!r || !r.ok) failed.push(c.title);
+      else setCampaigns((prev) => prev.map((x) => (x.id === c.id ? { ...x, status } : x)));
+    }
+    setPausing(false);
+    if (failed.length) setDeleteError(`לא הצלחתי לעדכן: ${failed.join(", ")}`);
+  }
+  const toPause = shownSelected.filter((c) => c.status === "approved" && !isFinished(c));
+  const toResume = shownSelected.filter((c) => c.status === "paused");
+  const activeInDelete =(toDelete || []).filter((c) => !isFinished(c)).length;
 
   return (
     <main className="min-h-screen text-slate-900" dir="rtl">
@@ -158,6 +173,18 @@ export default function CampaignsPage() {
                   className="bg-red-600 hover:bg-red-700 text-white rounded-xl px-3 py-1.5 font-bold">
                   🗑 {shownSelected.length === 1 ? "מחק קמפיין אחד" : `מחק ${shownSelected.length} קמפיינים`}
                 </button>
+                {toPause.length > 0 && (
+                  <button type="button" disabled={pausing} onClick={() => setStatusMany(toPause, "paused")} data-testid="pause-selected"
+                    className="bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white rounded-xl px-3 py-1.5 font-bold">
+                    ⏸ {pausing ? "משהה..." : toPause.length === 1 ? "השהה קמפיין אחד" : `השהה ${toPause.length} קמפיינים`}
+                  </button>
+                )}
+                {toResume.length > 0 && (
+                  <button type="button" disabled={pausing} onClick={() => setStatusMany(toResume, "approved")} data-testid="resume-selected"
+                    className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl px-3 py-1.5 font-bold">
+                    ▶ {toResume.length === 1 ? "המשך קמפיין אחד" : `המשך ${toResume.length} קמפיינים`}
+                  </button>
+                )}
               </>
             )}
           </div>
