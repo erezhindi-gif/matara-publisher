@@ -115,7 +115,9 @@ export default function CampaignsPage() {
     setPausing(false);
     if (failed.length) setDeleteError(`לא הצלחתי לעדכן: ${failed.join(", ")}`);
   }
-  const toPause = shownSelected.filter((c) => c.status === "approved" && !isFinished(c));
+  // כל המסומנים שעוד לא מושהים (גם שהסתיימו - כדי שלא יחזרו לרוץ בטעות, למשל קמפיין חוזר)
+  // טיוטות לא נכללות: "המשך" מחזיר ל-approved, וזה היה מאשר טיוטה לפרסום בטעות
+  const toPause = shownSelected.filter((c) => c.status !== "paused" && c.status !== "draft" && c.status !== "pending_approval");
   const toResume = shownSelected.filter((c) => c.status === "paused");
   const activeInDelete =(toDelete || []).filter((c) => !isFinished(c)).length;
 
