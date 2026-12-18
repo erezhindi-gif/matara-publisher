@@ -423,7 +423,31 @@ async function publishPost(post, token, expectedUser) {
           // ו-setFileInputFiles נכשל ב-"Not allowed" (שלושה פוסטים של שני AI יצאו בלי
           // תמונה). גיבוי בלי קובץ מקומי: מורידים את התמונה כאן (שרת התמונות מחזיר
           // Access-Control-Allow-Origin: *), ובונים File + DataTransfer בתוך הדף.
+          // 2026-12-18: ניסיון ראשון בלי file input - "הדבקה" של התמונה לתיבת הכתיבה
+          // (כמו Ctrl+V). פייסבוק מעלה תמונה מודבקת במסלול הרגיל שלה, בעוד ש-files
+          // שהוצבו ידנית ב-input לפעמים מציגים תצוגה מקדימה בלי שההעלאה לשרת מתבצעת.
+          let pasted = false;
           if (setFiles.err) {
+            try {
+              const { b64, mime, ext } = await fetchImageB64(imageUrl);
+              const pr = await chrome.scripting.executeScript({
+                target: { tabId },
+                args: [b64, mime, `image.${ext}`],
+                func: pagePasteImage,
+              });
+              const pres = pr?.[0]?.result || "אין תשובה";
+              imageDiagnostics += ` | הדבקה: ${pres}`;
+              if (pres === "OK") {
+                await sleep(4000);
+                const v = await chrome.scripting.executeScript({ target: { tabId }, func: pageDialogHasBlobImage });
+                pasted = !!v?.[0]?.result;
+                imageDiagnostics += ` (${pasted ? "נקלטה" : "לא נקלטה"})`;
+              }
+            } catch (e) {
+              imageDiagnostics += ` | הדבקה שגיאה: ${e.message}`;
+            }
+          }
+          if (setFiles.err && !pasted) {
             try {
               const resp = await fetch(imageUrl);
               if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -439,6 +463,7 @@ async function publishPost(post, token, expectedUser) {
                 func: (data, type, name) => {
                   const dialog = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]')).find(d => d.querySelector('[role="textbox"]'));
                   const input = dialog?.querySelector('input[type="file"]');
+                  if (dialog?.querySelector('img[src^="blob:"]')) return "כבר יש תמונה (מההדבקה)";
                   if (!input) return "אין file input בדיאלוג";
                   const raw = atob(data);
                   const arr = new Uint8Array(raw.length);
@@ -470,6 +495,16 @@ async function publishPost(post, token, expectedUser) {
           });
           imageAttached = !!verify?.[0]?.result;
           imageDiagnostics += ` | blob-preview בדיאלוג: ${imageAttached ? "כן" : "לא"}`;
+          // מחכים שההעלאה לשרת של פייסבוק תסתיים (פס התקדמות בחלון) - עד 30 שניות
+          if (imageAttached) {
+            let waited = 0;
+            for (; waited < 30; waited += 2) {
+              const pb = await chrome.scripting.executeScript({ target: { tabId }, func: pageDialogUploading });
+              if (!pb?.[0]?.result) break;
+              await sleep(2000);
+            }
+            imageDiagnostics += ` | המתנה להעלאה: ${waited}ש'`;
+          }
         }
       } catch (e) {
         imageDiagnostics += `חריגה: ${e.message}`;
@@ -623,7 +658,12 @@ async function publishPost(post, token, expectedUser) {
             return; // יוצאים לגמרי מ-publishPost - לא ממשיכים לupdatePostStatus הרגיל בסוף
           }
           const hintsStr = dr?.matchedHints?.length ? `רמזי הגבלה: ${dr.matchedHints.join(",")} | ` : "אין רמזי הגבלה בטקסט | ";
-          publishError = `הדיאלוג נשאר פתוח אחרי 10 שניות מהקליק | ${hintsStr}toast: ${dr?.toastText || "אין"} | טקסט דיאלוג: ${dr?.fullText?.slice(0, 400)}`;
+          let after = null;
+          try { after = (await chrome.scripting.executeScript({ target: { tabId }, func: pageAfterClickState }))?.[0]?.result; } catch {}
+          const afterStr = after
+            ? `אחרי הלחיצה: כפתור כבוי=${after.btnDisabled} | תמונות בחלון=${after.blobs} | העלאה בתהליך=${after.uploading ? "כן" : "לא"} | הודעות: ${after.alerts} | סוף החלון: ${after.tail} | `
+            : "";
+          publishError = `הדיאלוג נשאר פתוח אחרי 10 שניות מהקליק | נלחץ: disabled=${res.disabled} בחלון=${res.inDialog ? "כן" : "לא"} סיבוב=${i} | ${afterStr}${hintsStr}toast: ${dr?.toastText || "אין"} | טקסט דיאלוג: ${dr?.fullText?.slice(0, 250)}`;
           await updatePostNote(post.id, publishError, token);
           break; // לא מסמנים success
         }
@@ -1354,7 +1394,61 @@ function pageFindPostButton(allowDisabled) {
   return { found: true, inDialog: !!dialog?.contains(btn), x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), w: Math.round(r.width), h: Math.round(r.height), disabled: btn.getAttribute('aria-disabled'), debug };
 }
 
+// מוריד תמונה ומחזיר base64 (לשימוש בתוך הדף, בלי קובץ מקומי)
+async function fetchImageB64(imageUrl) {
+  const resp = await fetch(imageUrl);
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  const mime = resp.headers.get("content-type") || "image/jpeg";
+  const bytes = new Uint8Array(await resp.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  const ext = (mime.split("/")[1] || "jpg").replace("jpeg", "jpg").replace(/[^a-z0-9]/g, "");
+  return { b64: btoa(bin), mime, ext };
+}
+
 // --- פונקציות שרצות בתוך דף הפייסבוק (executeScript): חייבות להיות עצמאיות לגמרי ---
+
+// "הדבקה" של תמונה לתיבת הכתיבה (אירוע paste עם קובץ) - כמו Ctrl+V של משתמש
+function pagePasteImage(data, type, name) {
+  const dialog = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]')).find(d => d.querySelector('[role="textbox"]'));
+  const box = dialog?.querySelector('[role="textbox"][contenteditable="true"]');
+  if (!box) return "אין תיבת כתיבה";
+  const raw = atob(data);
+  const arr = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+  const dt = new DataTransfer();
+  dt.items.add(new File([arr], name, { type }));
+  box.focus();
+  box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  return "OK";
+}
+
+function pageDialogHasBlobImage() {
+  const dialog = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]')).find(d => d.querySelector('[role="textbox"]'));
+  return !!dialog?.querySelector('img[src^="blob:"]');
+}
+
+// האם עדיין רואים העלאה בתהליך בחלון (פס התקדמות)
+function pageDialogUploading() {
+  const dialog = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]')).find(d => d.querySelector('[role="textbox"]'));
+  return !!dialog?.querySelector('[role="progressbar"]');
+}
+
+// מה רואים בחלון אחרי לחיצה שלא סגרה אותו - כדי לדעת למה הפרסום לא יצא
+function pageAfterClickState() {
+  const dialog = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]')).find(d => d.querySelector('[role="textbox"]'));
+  if (!dialog) return null;
+  const btn = Array.from(dialog.querySelectorAll('[role="button"], button')).find(el => ["פרסם", "פרסום", "Post"].includes(el.textContent?.trim()));
+  const alerts = Array.from(document.querySelectorAll('[role="alert"], [role="status"], [aria-live]'))
+    .map(e => e.textContent?.trim()).filter(Boolean).join(" / ").slice(0, 200);
+  return {
+    btnDisabled: btn ? btn.getAttribute("aria-disabled") : "לא נמצא",
+    blobs: dialog.querySelectorAll('img[src^="blob:"]').length,
+    uploading: !!dialog.querySelector('[role="progressbar"]'),
+    alerts: alerts || "אין",
+    tail: (dialog.innerText || "").slice(-200).replace(/\s+/g, " "),
+  };
+}
 
 // הטקסט שבתיבת הכתיבה של חלון יצירת הפוסט (null אם אין חלון/תיבה)
 function pageComposerText() {
