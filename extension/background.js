@@ -582,6 +582,14 @@ async function publishPost(post, token, expectedUser) {
     // 5. מצא ולחץ כפתור פרסום
     // הערה: aria-disabled=true בזמן טעינת תצוגת wa.me - ממתינים עד שמופיע enabled
     let lastButtonDebug = '';
+    // 2026-12-18: בחשבון החדש פייסבוק בונה את תצוגת הקישור (wa.me) לאט, והלחיצה
+    // הגיעה בזמן "תצוגה מקדימה של הקישור נוצרת כעת" - הפרסום לא יצא. מחכים עד 30
+    // שניות שההודעה תיעלם לפני שמחפשים את הכפתור.
+    for (let w = 0; w < 15; w++) {
+      const busy = await chrome.scripting.executeScript({ target: { tabId }, func: pageLinkPreviewBusy });
+      if (!busy?.[0]?.result) break;
+      await sleep(2000);
+    }
     for (let i = 0; i < 20; i++) {
       // 2026-12: קודם מחכים שהכפתור יהיה פעיל. עד עכשיו "ניסיון שני: גם אם disabled"
       // רץ כבר בסיבוב הראשון - נלחץ כפתור כבוי (בזמן טעינת תצוגת wa.me), שום דבר לא
@@ -1421,6 +1429,13 @@ function pagePasteImage(data, type, name) {
   box.focus();
   box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
   return "OK";
+}
+
+// פייסבוק עדיין בונה תצוגה מקדימה לקישור בפוסט
+function pageLinkPreviewBusy() {
+  const t = Array.from(document.querySelectorAll('[role="alert"], [role="status"], [aria-live], [role="dialog"]'))
+    .map(e => e.textContent || "").join(" ");
+  return /תצוגה מקדימה של הקישור נוצרת|generating (a )?link preview|link preview is being generated/i.test(t);
 }
 
 function pageDialogHasBlobImage() {
