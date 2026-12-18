@@ -523,6 +523,10 @@ async function publishPost(post, token, expectedUser) {
       }
     }
 
+    // 2026-12-18: חלונות צ'אט של מסנג'ר (בקשות הודעה מדפים זרים) קופצים באמצע
+    // ומכשילים את הפרסום. סוגרים אותם - רק "סגירה", אף פעם לא "אישור".
+    try { await chrome.scripting.executeScript({ target: { tabId }, func: pageCloseChats }); } catch {}
+
     // 3. פוקוס על textbox בדיאלוג (אחרי re-render - תיבה חדשה וריקה)
     await chrome.scripting.executeScript({
       target: { tabId },
@@ -585,6 +589,7 @@ async function publishPost(post, token, expectedUser) {
     // 2026-12-18: בחשבון החדש פייסבוק בונה את תצוגת הקישור (wa.me) לאט, והלחיצה
     // הגיעה בזמן "תצוגה מקדימה של הקישור נוצרת כעת" - הפרסום לא יצא. מחכים עד 30
     // שניות שההודעה תיעלם לפני שמחפשים את הכפתור.
+    try { await chrome.scripting.executeScript({ target: { tabId }, func: pageCloseChats }); } catch {}
     for (let w = 0; w < 15; w++) {
       const busy = await chrome.scripting.executeScript({ target: { tabId }, func: pageLinkPreviewBusy });
       if (!busy?.[0]?.result) break;
@@ -1429,6 +1434,24 @@ function pagePasteImage(data, type, name) {
   box.focus();
   box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
   return "OK";
+}
+
+// סוגר חלונות צ'אט פתוחים של מסנג'ר (כולל בקשות הודעה מדפים). לוחץ רק על כפתורי
+// סגירה/מזעור של חלון הצ'אט - לא על "אישור" ולא על שום דבר בתוך חלון הפוסט.
+function pageCloseChats() {
+  const composer = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]')).find(d => d.querySelector('[role="textbox"]'));
+  const CLOSE = /^(סגירת הצ'אט|סגור את הצ'אט|סגירת צ'אט|Close chat|סגירה|סגור|Close)$/i;
+  let closed = 0;
+  const btns = Array.from(document.querySelectorAll('[aria-label]')).filter(el => {
+    if (composer && composer.contains(el)) return false;
+    const l = el.getAttribute("aria-label") || "";
+    if (!CLOSE.test(l.trim())) return false;
+    // רק בתוך אזור צ'אט/מסנג'ר (חלון צף), לא כפתורי סגירה כלליים בדף
+    const box = el.closest('[aria-label*="צ\'אט"], [aria-label*="Chat"], [aria-label*="chat"], [data-testid*="mwchat"], [role="complementary"]');
+    return !!box || /צ'אט|chat/i.test(l);
+  });
+  for (const b of btns) { try { b.click(); closed++; } catch {} }
+  return closed;
 }
 
 // פייסבוק עדיין בונה תצוגה מקדימה לקישור בפוסט
