@@ -154,7 +154,9 @@ async function tick() {
   try {
     // המונים נשמרים ב-storage: ה-service worker נסגר בין alarm ל-alarm ומשתנים בזיכרון מתאפסים
     const now = Date.now();
-    const st = await chrome.storage.local.get(["idleTicks", "lastJobsAt", "lastSyncAt", "nextJobsAt", "syncPending", "lastLoginTryAt"]);
+    const st = await chrome.storage.local.get(["idleTicks", "lastJobsAt", "lastSyncAt", "nextJobsAt", "syncPending", "lastLoginTryAt", "fbBlockedUntil"]);
+    // פייסבוק הגבילה את החשבון - לא מבקשים פוסטים עד שעובר הזמן (ראה SPAM_BLOCK)
+    if (st.fbBlockedUntil && now < st.fbBlockedUntil) return;
     let idleTicks = st.idleTicks || 0;
     // טוקן מתחדש ממילא כשנכנסים לאתר (onUpdated) - כאן רק אם חסר
     let { apiToken, deviceId } = await chrome.storage.local.get(["apiToken", "deviceId"]);
@@ -676,6 +678,17 @@ async function publishPost(post, token, expectedUser) {
           const afterStr = after
             ? `אחרי הלחיצה: כפתור כבוי=${after.btnDisabled} | תמונות בחלון=${after.blobs} | העלאה בתהליך=${after.uploading ? "כן" : "לא"} | הודעות: ${after.alerts} | סוף החלון: ${after.tail} | `
             : "";
+          // 2026-12-20: חסימת ספאם של פייסבוק ("אנחנו מגבילים את התדירות שבה אפשר לפרסם")
+          // מופיעה בסוף החלון. מזהים, מסמנים בבירור, ועוצרים את כל התור ל-24 שעות -
+          // כל ניסיון נוסף בזמן הגבלה רק מאריך אותה.
+          const SPAM_BLOCK = /מגבילים את התדירות|מפני ספאם|אפשר לנסות שוב מאוחר יותר|limit how often|protect our community from spam|try again later/i;
+          if (SPAM_BLOCK.test(`${after?.tail || ""} ${dr?.fullText || ""}`)) {
+            const until = Date.now() + 24 * 3600 * 1000;
+            await chrome.storage.local.set({ fbBlockedUntil: until });
+            publishError = "🚫 פייסבוק הגבילה זמנית את הפרסום בחשבון (הגנה מפני ספאם) - התוסף עוצר את כל הפרסומים ל-24 שעות";
+            await updatePostStatus(post.id, "failed", publishError, token);
+            return;
+          }
           publishError = `הדיאלוג נשאר פתוח אחרי 10 שניות מהקליק | נלחץ: disabled=${res.disabled} בחלון=${res.inDialog ? "כן" : "לא"} סיבוב=${i} | ${afterStr}${hintsStr}toast: ${dr?.toastText || "אין"} | טקסט דיאלוג: ${dr?.fullText?.slice(0, 250)}`;
           await updatePostNote(post.id, publishError, token);
           break; // לא מסמנים success
