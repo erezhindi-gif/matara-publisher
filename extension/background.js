@@ -136,7 +136,7 @@ async function readPendingState(tabId) {
         const body = document.body?.innerText || "";
         const low = body.toLowerCase();
         const LIMIT = ["הגעת למגבלה של תוכן בהמתנה", "מגבלה של תוכן בהמתנה", "reached the limit of pending", "pending content limit", "limit for pending"];
-        const POST_PENDING = ["הפוסט שלך ממתין", "הפוסט שלך נשלח לאישור", "הפוסט שלך בהמתנה", "your post is pending", "your post has been submitted"];
+        const POST_PENDING = ["הפוסט שלך ממתין", "הפוסט שלך נשלח לאישור", "הפוסט שלך בהמתנה", "הבדיקה שלך בהמתנה", "your post is pending", "your post has been submitted"];
         const limitHit = LIMIT.find((h) => low.includes(h.toLowerCase())) || null;
         const postHit = POST_PENDING.find((h) => low.includes(h.toLowerCase())) || null;
         // "בהמתנה לאישור מנהל – 5 פוסטים" / "5 pending posts"
@@ -217,6 +217,9 @@ async function tick() {
           else if (job) await syncGroups(job, apiToken, deviceId, syncUser);
         }
       }
+
+      // בדיקת הסרה של פוסטים שפורסמו (removed) - לא משנה קצב/מכסה ולא מפרסמת מחדש
+      await runRemovedChecks(apiToken);
 
       // בדיקת תקינות יומית - רק כשאין פוסטים בתור (לא מעכבת פרסום)
       const { lastHealthAt = 0 } = await chrome.storage.local.get("lastHealthAt");
@@ -309,7 +312,7 @@ async function publishPost(post, token, expectedUser) {
     await sleep(7000);
 
     await new Promise((resolve) => chrome.debugger.attach({ tabId }, "1.3", resolve));
-    await updatePostNote(post.id, "v2.56.0 - debugger attached", token);
+    await updatePostNote(post.id, `v${chrome.runtime.getManifest().version} - debugger attached`, token);
 
     dialogListener = await attachDialogAutoAccept(tabId);
 
@@ -418,8 +421,10 @@ async function publishPost(post, token, expectedUser) {
         if (!nodeId) {
           imageDiagnostics += "לא נמצא file input בתוך הדיאלוג";
         } else {
-          const setFiles = await sendDebuggerCommand(tabId, "DOM.setFileInputFiles", { files: [filename], nodeId });
-          imageDiagnostics += setFiles.err ? `setFileInputFiles שגיאה: ${setFiles.err}` : "setFileInputFiles: OK";
+          // 2026-12-27: בהתקנה מהחנות setFileInputFiles תמיד נכשל ב-"Not allowed" - לא מנסים
+          // אותו יותר. ההדבקה (ואחריה DataTransfer) היא הדרך הראשית.
+          const setFiles = { err: "skipped" };
+          imageDiagnostics += "הדבקה ראשונה";
 
           // 2026-11-22: בהתקנה מהחנות אין לתוסף "גישה לכתובות קבצים" כברירת מחדל,
           // ו-setFileInputFiles נכשל ב-"Not allowed" (שלושה פוסטים של שני AI יצאו בלי
@@ -655,7 +660,8 @@ async function publishPost(post, token, expectedUser) {
           });
           dr = dialogStillOpen?.[0]?.result;
           if (!dr?.open) { dialogClosed = true; break; }
-          if (dr.isMembershipGate) break; // אין טעם להמשיך לבדוק - זה לא ישתנה
+          // 2026-12-27: לא עוצרים מיד על "שאלון חברות" - בקבוצות שבודקות משתתפים חדשים
+          // מופיע לרגע טקסט כללים, והפוסט בפועל נשלח לאישור והחלון נסגר. ממשיכים לבדוק.
         }
         if (!dialogClosed) {
           // מגבלת פוסטים ממתינים נבדקת לפני שאלון החברות - בדיאלוג כזה מופיע גם
@@ -666,9 +672,17 @@ async function publishPost(post, token, expectedUser) {
             await updatePostStatus(post.id, "pending_limit", publishError, token);
             return;
           }
+          // 2026-12-27: "הבדיקה שלך בהמתנה... מנהלים בודקים משתתפים חדשים לפני פרסום התוכן"
+          // = הפוסט נשלח וממתין לאישור (לא שאלות הצטרפות). זוהה בטעות כ-needs_membership_answer.
+          const PENDING_REVIEW = /הבדיקה שלך בהמתנה|הפוסט שלך בהמתנה|ממתין לאישור|מנהלים בודקים משתתפים חדשים|your post is pending|admins review new members/i;
+          if ((lim.postHit && lim.postHit !== pendingBefore?.postHit) || PENDING_REVIEW.test(dr?.fullText || "") || (pendingBefore?.count != null && lim.count != null && lim.count > pendingBefore.count)) {
+            publishError = `⏳ ממתין לאישור מנהל (הקבוצה בודקת משתתפים חדשים) | ${imageDiagnostics ? `תמונה: ${imageDiagnostics}` : ""}`;
+            await updatePostStatus(post.id, "pending_admin", publishError, token);
+            return;
+          }
           if (dr?.isMembershipGate) {
             // לא כישלון טכני - הקבוצה דורשת מענה אנושי על שאלות הצטרפות/פרסום
-            publishError = "🔒 קבוצה דורשת מענה על שאלות הצטרפות - יש לענות ידנית בפייסבוק ואז לנסות שוב";
+            publishError = `🔒 קבוצה דורשת מענה על שאלות הצטרפות - יש לענות ידנית בפייסבוק ואז לנסות שוב | טקסט: ${(dr?.fullText || "").slice(0, 200)}`;
             await updatePostStatus(post.id, "needs_membership_answer", publishError, token);
             return; // יוצאים לגמרי מ-publishPost - לא ממשיכים לupdatePostStatus הרגיל בסוף
           }
@@ -726,6 +740,8 @@ async function publishPost(post, token, expectedUser) {
       ? (imageDiagnostics ? `הצליח | תמונה: ${imageDiagnostics}` : null)
       : `${publishError} | תמונה: ${imageDiagnostics}`;
     await updatePostStatus(post.id, success ? (pendingAdmin ? "pending_admin" : "published") : "failed", finalNote, token);
+    // 2026-12-27: פוסט שפורסם ישירות - בודקים שוב בעוד ~8 דקות אם פייסבוק/מנהל הסיר אותו
+    if (success && !pendingAdmin) await scheduleRemovedCheck(post.id, post.fbGroupId, post.campaign?.content || "");
   } catch (err) {
     await updatePostStatus(post.id, "failed", err.message, token);
   } finally {
@@ -1530,6 +1546,59 @@ async function updatePostNote(postId, note, token) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ note }),
   }).catch(() => {});
+}
+
+// ===== בדיקת הסרה (removed) - 2026-12-27 =====
+// אחרי פרסום ישיר שומרים {postId, groupId, snippet}. בעוד ~8 דקות פותחים את
+// groups/<id>/my_removed_content. רק אם קטע מטקסט הפוסט מופיע שם -> removed.
+// עמוד שלא נטען / לא נמצא / שגיאה -> נשאר published. הכל מסתיים תוך ~20 דקות
+// מהפרסום (שירה סוגרת סיכום 30 דקות אחרי done).
+const REMOVED_CHECK_DELAY_MS = 8 * 60 * 1000;
+const REMOVED_CHECK_DEADLINE_MS = 20 * 60 * 1000;
+function postSnippet(text) {
+  const line = (text || "").split("\n").map((l) => l.replace(/https?:\/\/\S+/g, "").trim()).find((l) => l.length >= 15) || "";
+  return line.replace(/\s+/g, " ").slice(0, 40);
+}
+async function scheduleRemovedCheck(postId, groupId, content) {
+  const snippet = postSnippet(content);
+  if (!snippet || !groupId) return;
+  const { removedChecks = [] } = await chrome.storage.local.get("removedChecks");
+  const now = Date.now();
+  removedChecks.push({ postId, groupId, snippet, dueAt: now + REMOVED_CHECK_DELAY_MS, deadline: now + REMOVED_CHECK_DEADLINE_MS });
+  await chrome.storage.local.set({ removedChecks: removedChecks.slice(-100) });
+}
+async function runRemovedChecks(token) {
+  const { removedChecks = [] } = await chrome.storage.local.get("removedChecks");
+  if (!removedChecks.length) return;
+  const now = Date.now();
+  const keep = removedChecks.filter((c) => now < c.deadline);
+  const due = keep.filter((c) => now >= c.dueAt);
+  const rest = keep.filter((c) => now < c.dueAt);
+  await chrome.storage.local.set({ removedChecks: rest });
+  for (const c of due.slice(0, 5)) {
+    let tabId = null;
+    try {
+      const tab = await new Promise((r) => chrome.tabs.create({ url: `https://www.facebook.com/groups/${c.groupId}/my_removed_content`, active: false }, r));
+      tabId = tab.id;
+      let found = false;
+      for (let i = 0; i < 6 && !found; i++) {
+        await sleep(3000);
+        const r = await chrome.scripting.executeScript({
+          target: { tabId },
+          func: (snip) => {
+            const norm = (s) => (s || "").replace(/\s+/g, " ");
+            const main = document.querySelector('[role="main"]') || document.body;
+            return norm(main?.innerText).includes(norm(snip));
+          },
+          args: [c.snippet],
+        }).catch(() => null);
+        found = !!r?.[0]?.result;
+      }
+      if (found) await updatePostStatus(c.postId, "removed", `🗑️ הפוסט הוסר מהקבוצה (נמצא ב-my_removed_content) | קטע: "${c.snippet}"`, token);
+    } catch {} finally {
+      if (tabId) try { await chrome.tabs.remove(tabId); } catch {}
+    }
+  }
 }
 
 // 2026-12: דיווח סטטוס עם ניסיונות חוזרים, ולעולם לא זורק. קודם: נפילת רשת רגעית בדיווח

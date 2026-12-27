@@ -27,6 +27,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({ ok: true });
   }
 
+  // removed: רק מעבר published -> removed (בדיקה חוזרת של התוסף). לא נוגע במכסה,
+  // ב-publishedAt או בתור. pending_admin וכל סטטוס אחר נשארים כמו שהם.
+  if (status === "removed") {
+    const r = await prisma.post.updateMany({ where: { id, status: "published" }, data: { status: "removed", error: error || null } });
+    return NextResponse.json({ ok: true, changed: r.count });
+  }
+
   const post = await prisma.post.update({
     where: { id },
     data: {
