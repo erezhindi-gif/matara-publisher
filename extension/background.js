@@ -1573,6 +1573,8 @@ async function scheduleRemovedCheck(postId, groupId, content, kind = "removed") 
   const { removedChecks = [] } = await chrome.storage.local.get("removedChecks");
   const now = Date.now();
   removedChecks.push({ postId, groupId, snippet, kind, dueAt: now + REMOVED_CHECK_DELAY_MS, deadline: now + CHECK_DEADLINE_MS });
+  // מנהל יכול לדחות גם אחרי שעות: בדיקה אחת נוספת ל-pending_admin אחרי ~24 שעות (בלי ניסיונות חוזרים)
+  if (kind === "rejected") removedChecks.push({ postId, groupId, snippet, kind, late: true, dueAt: now + 24 * 3600 * 1000, deadline: now + 30 * 3600 * 1000 });
   await chrome.storage.local.set({ removedChecks: removedChecks.slice(-100) });
 }
 
@@ -1585,38 +1587,55 @@ async function checkOnePost(c) {
   try {
     const tab = await new Promise((r) => chrome.tabs.create({ url: `https://www.facebook.com/groups/${c.groupId}/${page}`, active: true }, r));
     tabId = tab.id;
+    if (kind === "rejected") {
+      // 2026-12-28 (תיקון לפני פרסום): "נדחו"/"הוסרו" מופיעים בתפריט הצד בכל קבוצה, גם בלי
+      // פוסטים - המילה בדף לא אומרת כלום. ההחלטה רק לפי הפוסט עצמו:
+      // 1) רשימת הממתינים (ברירת המחדל) - מחכים שהדף יתייצב. הפוסט מופיע שם => עדיין ממתין, לא rejected.
+      // 2) עוברים לרשימת "נדחו" דרך הקישור בתפריט (href אמיתי, לא לחיצה עיוורת), ומוודאים שהכתובת השתנתה.
+      // 3) rejected רק אם הפוסט מופיע ברשימה הזו. כל ספק => נשאר pending_admin.
+      const read = async (args) => (await chrome.scripting.executeScript({ target: { tabId }, func: (s) => {
+        const t = (document.body?.innerText || "").replace(/[^\p{L}\p{N}]+/gu, "");
+        const links = [...document.querySelectorAll("a[href]")].filter((a) => /^\s*נדחו(\s+עם משוב)?(\s|:|$|\d|·)/.test(a.textContent || "") && (a.textContent || "").length < 40);
+        return { hit: t.includes(s), len: t.length, href: links[0]?.href || null, url: location.href };
+      }, args }).catch(() => null))?.[0]?.result || {};
+      let prevLen = -1, stable = 0, r0 = {};
+      for (let i = 0; i < 10 && stable < 2; i++) {
+        await sleep(3000);
+        r0 = await read([snip]);
+        if (r0.hit) break;
+        stable = r0.len > 500 && r0.len === prevLen ? stable + 1 : 0; prevLen = r0.len;
+      }
+      pageLen = r0.len || 0;
+      if (r0.hit) { how = "עדיין ברשימת הממתינים"; }
+      else if (!r0.href) { how = "לא נמצא קישור 'נדחו' בתפריט"; }
+      else if (stable < 2) { how = "רשימת הממתינים לא התייצבה - לא ממשיכים"; }
+      else {
+        await new Promise((res) => chrome.tabs.update(tabId, { url: r0.href }, res));
+        let r1 = {};
+        for (let i = 0; i < 10 && !found; i++) {
+          await sleep(3000);
+          r1 = await read([snip]);
+          found = !!r1.hit && r1.url !== r0.url;
+        }
+        pageLen = r1.len || pageLen;
+        how = found ? `נמצא ברשימת הנדחים (${r1.url})` : `לא נמצא ברשימת הנדחים (${r1.url || r0.href})`;
+      }
+      throw { done: true };
+    }
     for (let i = 0; i < 10 && !found; i++) {
       await sleep(3000);
       const r = await chrome.scripting.executeScript({
         target: { tabId },
-        func: (s, kind, clickTab) => {
-          const norm = (x) => (x || "").replace(/[^\p{L}\p{N}]+/gu, "");
-          // בעמוד הממתינים: לשונית/כותרת "נדחו" או "נדחו עם משוב" - לוחצים עליה פעם אחת
-          if (kind === "rejected" && clickTab) {
-            const el = [...document.querySelectorAll('[role="tab"],[role="link"],a,[role="button"],span')]
-              .find((e) => /^\s*נדחו(\s+עם משוב)?(\s|:|$|\d|·)/.test(e.textContent || "") && (e.textContent || "").length < 40);
-            if (el) { (el.closest('[role="tab"],[role="link"],a,[role="button"]') || el).click(); window.__mataraRejClicked = true; }
-          }
-          const t = norm(document.body?.innerText);
-          const idx = t.indexOf(s);
-          if (idx < 0) return { hit: false, len: t.length };
-          if (kind !== "rejected") return { hit: true, len: t.length, how: "בעמוד ההסרות" };
-          // הפוסט נמצא: האם תחת כותרת "נדחו" (ולא "בהמתנה")? הכותרת האחרונה לפני הפוסט קובעת
-          const before = t.slice(0, idx);
-          const pos = (w) => before.lastIndexOf(w);
-          const rej = pos("נדחו"), pend = Math.max(pos("בהמתנה"), pos("ממתיניםלאישור")), rem = pos("הוסרו");
-          const underRej = rej >= 0 && rej > pend && rej > rem;
-          const underPend = pend >= 0 && pend > rej && pend > rem;
-          // אחרי לחיצה על לשונית "נדחו" - הפוסט שמוצג שייך לנדחו, אלא אם הוא בבירור תחת "בהמתנה"
-          const hit = underRej || (!!window.__mataraRejClicked && !underPend);
-          return { hit, len: t.length, how: `${hit ? "נדחה" : "לא נדחה"} (לחיצה על נדחו=${!!window.__mataraRejClicked} נדחו@${rej} בהמתנה@${pend} הוסרו@${rem})` };
+        func: (s) => {
+          const t = (document.body?.innerText || "").replace(/[^\p{L}\p{N}]+/gu, "");
+          return { hit: t.includes(s), len: t.length, how: t.includes(s) ? "בעמוד ההסרות" : "" };
         },
-        args: [snip, kind, i === 2],
+        args: [snip],
       }).catch(() => null);
       const res = r?.[0]?.result || {};
       found = !!res.hit; pageLen = res.len || 0; how = res.how || how;
     }
-  } catch (e) { how = `שגיאה: ${e?.message || e}`; } finally {
+  } catch (e) { if (!e?.done) { how = `שגיאה: ${e?.message || e}`; found = false; } } finally {
     if (tabId) try { await chrome.tabs.remove(tabId); } catch {}
   }
   const entry = { at: new Date().toISOString(), kind, postId: c.postId, groupId: c.groupId, found, pageLen, how, dry: !!c.dry };
@@ -1640,7 +1659,7 @@ async function runRemovedChecks(token) {
     if (e.found) {
       if (c.kind === "rejected") await updatePostStatus(c.postId, "rejected", `🚫 הפוסט נדחה ע"י מנהל הקבוצה (נמצא תחת "נדחו" ב-my_pending_content)`, token);
       else await updatePostStatus(c.postId, "removed", `🗑️ הפוסט הוסר מהקבוצה (נמצא ב-my_removed_content) | קטע: "${c.snippet}"`, token);
-    } else if (Date.now() + RECHECK_RETRY_MS < c.deadline) {
+    } else if (!c.late && Date.now() + RECHECK_RETRY_MS < c.deadline) {
       const { removedChecks: cur = [] } = await chrome.storage.local.get("removedChecks");
       cur.push({ ...c, dueAt: Date.now() + RECHECK_RETRY_MS });
       await chrome.storage.local.set({ removedChecks: cur.slice(-100) });
