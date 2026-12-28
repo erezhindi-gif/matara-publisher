@@ -423,10 +423,11 @@ async function publishPost(post, token, expectedUser) {
         if (!nodeId) {
           imageDiagnostics += "לא נמצא file input בתוך הדיאלוג";
         } else {
-          // 2026-12-27: בהתקנה מהחנות setFileInputFiles תמיד נכשל ב-"Not allowed" - לא מנסים
-          // אותו יותר. ההדבקה (ואחריה DataTransfer) היא הדרך הראשית.
-          const setFiles = { err: "skipped" };
-          imageDiagnostics += "הדבקה ראשונה";
+          // 2026-12-28: חוזרים ל-setFileInputFiles כדרך הראשית - העלאת קובץ "אמיתית" כמו
+          // משתמש. ההדבקה יוצרת אירוע isTrusted=false וייתכן שפייסבוק מזהה אותו. עובד רק אם
+          // בתוסף מופעל "אפשר גישה לכתובות URL של קבצים"; אחרת "Not allowed" וממשיכים להדבקה.
+          const setFiles = await sendDebuggerCommand(tabId, "DOM.setFileInputFiles", { files: [filename], nodeId });
+          imageDiagnostics += setFiles.err ? `setFileInputFiles שגיאה: ${setFiles.err}` : "setFileInputFiles: OK";
 
           // 2026-11-22: בהתקנה מהחנות אין לתוסף "גישה לכתובות קבצים" כברירת מחדל,
           // ו-setFileInputFiles נכשל ב-"Not allowed" (שלושה פוסטים של שני AI יצאו בלי
