@@ -48,6 +48,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     },
   });
 
+  // 2026-12-28: פייסבוק הגבילה את החשבון => משביתים את הפרופיל. חזרה רק ידנית ("הפעל" בדף הפרופילים)
+  if (status === "failed" && typeof error === "string" && error.includes("פייסבוק הגבילה")) {
+    await prisma.profile.updateMany({ where: { userId: user.id }, data: { isActive: false } });
+  }
+
   // עדכן מכסה יומית רק על פרסום שהצליח בפועל - לא על failed/group_suspended/וכו'
   // pending_admin = נשלח לקבוצה (ממתין לאישור מנהל) - נספר במכסה כמו פרסום
   if (status === "published" || status === "pending_admin") await incrementPostsToday(user.id);

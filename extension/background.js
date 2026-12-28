@@ -194,6 +194,8 @@ async function tick() {
         }
         if (posts && posts.length > 0) {
           for (const post of posts) {
+            const { fbBlockedUntil } = await chrome.storage.local.get("fbBlockedUntil");
+            if (fbBlockedUntil && Date.now() < fbBlockedUntil) break; // הוגבל באמצע הסיבוב - לא ממשיכים
             await publishWithWatchdog(post, apiToken, user);
             // עיכוב אקראי 20-60 שניות בין פרסומים לאותו פרופיל - לא מרווח קבוע.
             // (היה 2-5 דקות - קוצר כי תבנית של 60 קבוצות הייתה לוקחת 3-4 שעות)
@@ -426,8 +428,12 @@ async function publishPost(post, token, expectedUser) {
           // 2026-12-28: חוזרים ל-setFileInputFiles כדרך הראשית - העלאת קובץ "אמיתית" כמו
           // משתמש. ההדבקה יוצרת אירוע isTrusted=false וייתכן שפייסבוק מזהה אותו. עובד רק אם
           // בתוסף מופעל "אפשר גישה לכתובות URL של קבצים"; אחרת "Not allowed" וממשיכים להדבקה.
-          const setFiles = await sendDebuggerCommand(tabId, "DOM.setFileInputFiles", { files: [filename], nodeId });
-          imageDiagnostics += setFiles.err ? `setFileInputFiles שגיאה: ${setFiles.err}` : "setFileInputFiles: OK";
+          // אין גישה לקבצים (ברירת המחדל בהתקנה מהחנות) => לא מנסים בכלל, ישר להדבקה
+          const fileAccess = await new Promise((r) => { try { chrome.extension.isAllowedFileSchemeAccess(r); } catch { r(false); } });
+          const setFiles = fileAccess
+            ? await sendDebuggerCommand(tabId, "DOM.setFileInputFiles", { files: [filename], nodeId })
+            : { err: "no-file-access" };
+          imageDiagnostics += !fileAccess ? "אין גישה לקבצים - הדבקה" : setFiles.err ? `setFileInputFiles שגיאה: ${setFiles.err}` : "setFileInputFiles: OK";
 
           // 2026-11-22: בהתקנה מהחנות אין לתוסף "גישה לכתובות קבצים" כברירת מחדל,
           // ו-setFileInputFiles נכשל ב-"Not allowed" (שלושה פוסטים של שני AI יצאו בלי
@@ -700,9 +706,12 @@ async function publishPost(post, token, expectedUser) {
           // כל ניסיון נוסף בזמן הגבלה רק מאריך אותה.
           const SPAM_BLOCK = /מגבילים את התדירות|מפני ספאם|אפשר לנסות שוב מאוחר יותר|limit how often|protect our community from spam|try again later/i;
           if (SPAM_BLOCK.test(`${after?.tail || ""} ${dr?.fullText || ""}`)) {
-            const until = Date.now() + 24 * 3600 * 1000;
+            // 2026-12-28: לא חוזרים לבד אחרי 24 שעות. השרת משבית את הפרופיל (isActive=false)
+            // לפי הסימון "פייסבוק הגבילה" - חזרה רק כשארז לוחץ "הפעל" בדף הפרופילים.
+            // החסימה המקומית (שעה) רק עוצרת את שאר הסיבוב הנוכחי עד שהשרת מתעדכן.
+            const until = Date.now() + 60 * 60 * 1000;
             await chrome.storage.local.set({ fbBlockedUntil: until });
-            publishError = "🚫 פייסבוק הגבילה זמנית את הפרסום בחשבון (הגנה מפני ספאם) - התוסף עוצר את כל הפרסומים ל-24 שעות";
+            publishError = "🚫 פייסבוק הגבילה זמנית את הפרסום בחשבון (הגנה מפני ספאם) - הפרופיל הושבת עד הפעלה ידנית";
             await updatePostStatus(post.id, "failed", publishError, token);
             return;
           }
