@@ -1555,9 +1555,11 @@ async function updatePostNote(postId, note, token) {
 // מהפרסום (שירה סוגרת סיכום 30 דקות אחרי done).
 const REMOVED_CHECK_DELAY_MS = 8 * 60 * 1000;
 const REMOVED_CHECK_DEADLINE_MS = 20 * 60 * 1000;
+// 2026-12-28: משווים אותיות ומספרים בלבד. פייסבוק מציגה אימוג'י כ-<img> (לא ב-innerText),
+// אז קטע שהתחיל ב-"⚡" לא נמצא אף פעם. גם רווחים/פיסוק/"עוד" לא משפיעים כך.
+function lettersOnly(s) { return (s || "").replace(/https?:\/\/\S+/g, "").replace(/[^\p{L}\p{N}]+/gu, ""); }
 function postSnippet(text) {
-  const line = (text || "").split("\n").map((l) => l.replace(/https?:\/\/\S+/g, "").trim()).find((l) => l.length >= 15) || "";
-  return line.replace(/\s+/g, " ").slice(0, 40);
+  return lettersOnly(text).slice(0, 30);
 }
 async function scheduleRemovedCheck(postId, groupId, content) {
   const snippet = postSnippet(content);
@@ -1578,22 +1580,27 @@ async function runRemovedChecks(token) {
   for (const c of due.slice(0, 5)) {
     let tabId = null;
     try {
-      const tab = await new Promise((r) => chrome.tabs.create({ url: `https://www.facebook.com/groups/${c.groupId}/my_removed_content`, active: false }, r));
+      const tab = await new Promise((r) => chrome.tabs.create({ url: `https://www.facebook.com/groups/${c.groupId}/my_removed_content`, active: true }, r));
       tabId = tab.id;
-      let found = false;
-      for (let i = 0; i < 6 && !found; i++) {
+      let found = false, lastLen = 0;
+      const snip = lettersOnly(c.snippet).slice(0, 30); // גם לבדיקות שנשמרו בגרסה הקודמת
+      for (let i = 0; i < 10 && !found; i++) {
         await sleep(3000);
         const r = await chrome.scripting.executeScript({
           target: { tabId },
-          func: (snip) => {
-            const norm = (s) => (s || "").replace(/\s+/g, " ");
-            const main = document.querySelector('[role="main"]') || document.body;
-            return norm(main?.innerText).includes(norm(snip));
+          func: (s) => {
+            const t = (document.body?.innerText || "").replace(/[^\p{L}\p{N}]+/gu, "");
+            return { hit: t.includes(s), len: t.length };
           },
-          args: [c.snippet],
+          args: [snip],
         }).catch(() => null);
-        found = !!r?.[0]?.result;
+        found = !!r?.[0]?.result?.hit; lastLen = r?.[0]?.result?.len || 0;
       }
+      // יומן מקומי (לא נוגע בשדה error של הפוסט)
+      const { removedLog = [] } = await chrome.storage.local.get("removedLog");
+      removedLog.push({ at: new Date().toISOString(), postId: c.postId, groupId: c.groupId, found, pageLen: lastLen });
+      await chrome.storage.local.set({ removedLog: removedLog.slice(-50) });
+      console.log("[removed-check]", c.groupId, found ? "נמצא - removed" : `לא נמצא (אורך טקסט ${lastLen})`);
       if (found) await updatePostStatus(c.postId, "removed", `🗑️ הפוסט הוסר מהקבוצה (נמצא ב-my_removed_content) | קטע: "${c.snippet}"`, token);
     } catch {} finally {
       if (tabId) try { await chrome.tabs.remove(tabId); } catch {}
