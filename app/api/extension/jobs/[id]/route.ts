@@ -33,6 +33,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const r = await prisma.post.updateMany({ where: { id, status: "published" }, data: { status: "removed", error: error || null } });
     return NextResponse.json({ ok: true, changed: r.count });
   }
+  // rejected: רק מעבר pending_admin -> rejected (מנהל דחה). סטטוס סופי, בלי מכסה/תור.
+  if (status === "rejected") {
+    const r = await prisma.post.updateMany({ where: { id, status: "pending_admin" }, data: { status: "rejected", error: error || null } });
+    return NextResponse.json({ ok: true, changed: r.count });
+  }
 
   const post = await prisma.post.update({
     where: { id },

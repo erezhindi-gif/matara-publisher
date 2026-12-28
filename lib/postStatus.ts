@@ -9,6 +9,7 @@ export const STATUS_META: Record<string, { label: string; color: string; group: 
   group_suspended: { label: "🛑 הקבוצה מושהית", color: "text-orange-600", group: "problem" },
   pending_limit: { label: "⛔ הקבוצה במגבלת פוסטים ממתינים", color: "text-orange-600", group: "problem" },
   removed: { label: "🗑️ הוסר מהקבוצה", color: "text-red-600", group: "problem" },
+  rejected: { label: "🚫 נדחה ע\"י מנהל הקבוצה", color: "text-red-600", group: "problem" },
   running: { label: "⏳ מפרסם עכשיו...", color: "text-purple-600", group: "queue" },
   pending: { label: "בתור", color: "text-gray-400", group: "queue" },
   cancelled: { label: "⊘ בוטל", color: "text-gray-400", group: "queue" },
@@ -20,7 +21,7 @@ export function statusMeta(status: string) {
 
 // הסיבה בשפה קצרה: החלק הראשון של הודעת השגיאה (אחריו באה דיאגנוסטיקה טכנית של התמונה)
 export function shortReason(row: PostRow): string | null {
-  if (!["failed", "pending_limit", "needs_membership_answer", "group_suspended", "removed"].includes(row.status)) return null;
+  if (!["failed", "pending_limit", "needs_membership_answer", "group_suspended", "removed", "rejected"].includes(row.status)) return null;
   const first = String(row.error || "").split(" | ")[0].trim();
   if (!first) return null;
   return first.length > 120 ? first.slice(0, 117) + "..." : first;
@@ -32,6 +33,7 @@ export function facebookLink(row: PostRow): { href: string; text: string } {
   const base = `https://www.facebook.com/groups/${encodeURIComponent(row.fbGroupId)}`;
   if (row.status === "published") return { href: `${base}/my_posted_content`, text: "לפוסט בקבוצה" };
   if (row.status === "pending_admin") return { href: `${base}/my_pending_content`, text: "לפוסט הממתין" };
+  if (row.status === "rejected") return { href: `${base}/my_pending_content`, text: "לפוסט שנדחה" };
   if (row.status === "removed") return { href: `${base}/my_removed_content`, text: "לפוסט שהוסר" };
   return { href: base, text: "לקבוצה" };
 }

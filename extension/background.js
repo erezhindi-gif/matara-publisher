@@ -26,7 +26,8 @@ function apiFetch(url, init = {}) {
 
 
 // צור deviceId יחודי לכל התקנה
-chrome.runtime.onInstalled.addListener(async () => {
+chrome.runtime.onInstalled.addListener(async (details) => {
+  if (details?.reason === "update") await chrome.storage.local.set({ recheckPending: true });
   const { deviceId } = await chrome.storage.local.get("deviceId");
   if (!deviceId) {
     const id = "device_" + Math.random().toString(36).slice(2) + Date.now();
@@ -220,6 +221,7 @@ async function tick() {
 
       // בדיקת הסרה של פוסטים שפורסמו (removed) - לא משנה קצב/מכסה ולא מפרסמת מחדש
       await runRemovedChecks(apiToken);
+      await runOneTimeRecheck(apiToken, deviceId);
 
       // בדיקת תקינות יומית - רק כשאין פוסטים בתור (לא מעכבת פרסום)
       const { lastHealthAt = 0 } = await chrome.storage.local.get("lastHealthAt");
@@ -741,7 +743,7 @@ async function publishPost(post, token, expectedUser) {
       : `${publishError} | תמונה: ${imageDiagnostics}`;
     await updatePostStatus(post.id, success ? (pendingAdmin ? "pending_admin" : "published") : "failed", finalNote, token);
     // 2026-12-27: פוסט שפורסם ישירות - בודקים שוב בעוד ~8 דקות אם פייסבוק/מנהל הסיר אותו
-    if (success && !pendingAdmin) await scheduleRemovedCheck(post.id, post.fbGroupId, post.campaign?.content || "");
+    if (success) await scheduleRemovedCheck(post.id, post.fbGroupId, post.campaign?.content || "", pendingAdmin ? "rejected" : "removed");
   } catch (err) {
     await updatePostStatus(post.id, "failed", err.message, token);
   } finally {
@@ -1561,51 +1563,114 @@ function lettersOnly(s) { return (s || "").replace(/https?:\/\/\S+/g, "").replac
 function postSnippet(text) {
   return lettersOnly(text).slice(0, 30);
 }
-async function scheduleRemovedCheck(postId, groupId, content) {
+// kind: "removed" (אחרי published) או "rejected" (אחרי pending_admin). לא מצא -> ניסיון
+// נוסף כל 5 דקות עד ה-deadline (25 דקות מהפרסום).
+const RECHECK_RETRY_MS = 5 * 60 * 1000;
+const CHECK_DEADLINE_MS = 25 * 60 * 1000;
+async function scheduleRemovedCheck(postId, groupId, content, kind = "removed") {
   const snippet = postSnippet(content);
   if (!snippet || !groupId) return;
   const { removedChecks = [] } = await chrome.storage.local.get("removedChecks");
   const now = Date.now();
-  removedChecks.push({ postId, groupId, snippet, dueAt: now + REMOVED_CHECK_DELAY_MS, deadline: now + REMOVED_CHECK_DEADLINE_MS });
+  removedChecks.push({ postId, groupId, snippet, kind, dueAt: now + REMOVED_CHECK_DELAY_MS, deadline: now + CHECK_DEADLINE_MS });
   await chrome.storage.local.set({ removedChecks: removedChecks.slice(-100) });
 }
+
+// בודק פוסט אחד בעמוד שלו. מחזיר {found, pageLen, how}. לא משנה סטטוס.
+async function checkOnePost(c) {
+  const kind = c.kind || "removed";
+  const page = kind === "rejected" ? "my_pending_content" : "my_removed_content";
+  const snip = lettersOnly(c.snippet).slice(0, 30);
+  let tabId = null, found = false, pageLen = 0, how = "";
+  try {
+    const tab = await new Promise((r) => chrome.tabs.create({ url: `https://www.facebook.com/groups/${c.groupId}/${page}`, active: true }, r));
+    tabId = tab.id;
+    for (let i = 0; i < 10 && !found; i++) {
+      await sleep(3000);
+      const r = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: (s, kind, clickTab) => {
+          const norm = (x) => (x || "").replace(/[^\p{L}\p{N}]+/gu, "");
+          // בעמוד הממתינים: לשונית/כותרת "נדחו" או "נדחו עם משוב" - לוחצים עליה פעם אחת
+          if (kind === "rejected" && clickTab) {
+            const el = [...document.querySelectorAll('[role="tab"],[role="link"],a,[role="button"],span')]
+              .find((e) => /^\s*נדחו(\s+עם משוב)?(\s|:|$|\d|·)/.test(e.textContent || "") && (e.textContent || "").length < 40);
+            if (el) { (el.closest('[role="tab"],[role="link"],a,[role="button"]') || el).click(); window.__mataraRejClicked = true; }
+          }
+          const t = norm(document.body?.innerText);
+          const idx = t.indexOf(s);
+          if (idx < 0) return { hit: false, len: t.length };
+          if (kind !== "rejected") return { hit: true, len: t.length, how: "בעמוד ההסרות" };
+          // הפוסט נמצא: האם תחת כותרת "נדחו" (ולא "בהמתנה")? הכותרת האחרונה לפני הפוסט קובעת
+          const before = t.slice(0, idx);
+          const pos = (w) => before.lastIndexOf(w);
+          const rej = pos("נדחו"), pend = Math.max(pos("בהמתנה"), pos("ממתיניםלאישור")), rem = pos("הוסרו");
+          const underRej = rej >= 0 && rej > pend && rej > rem;
+          const underPend = pend >= 0 && pend > rej && pend > rem;
+          // אחרי לחיצה על לשונית "נדחו" - הפוסט שמוצג שייך לנדחו, אלא אם הוא בבירור תחת "בהמתנה"
+          const hit = underRej || (!!window.__mataraRejClicked && !underPend);
+          return { hit, len: t.length, how: `${hit ? "נדחה" : "לא נדחה"} (לחיצה על נדחו=${!!window.__mataraRejClicked} נדחו@${rej} בהמתנה@${pend} הוסרו@${rem})` };
+        },
+        args: [snip, kind, i === 2],
+      }).catch(() => null);
+      const res = r?.[0]?.result || {};
+      found = !!res.hit; pageLen = res.len || 0; how = res.how || how;
+    }
+  } catch (e) { how = `שגיאה: ${e?.message || e}`; } finally {
+    if (tabId) try { await chrome.tabs.remove(tabId); } catch {}
+  }
+  const entry = { at: new Date().toISOString(), kind, postId: c.postId, groupId: c.groupId, found, pageLen, how, dry: !!c.dry };
+  const { removedLog = [] } = await chrome.storage.local.get("removedLog");
+  removedLog.push(entry);
+  await chrome.storage.local.set({ removedLog: removedLog.slice(-50) });
+  console.log("[recheck]", JSON.stringify(entry));
+  return entry;
+}
+
 async function runRemovedChecks(token) {
   const { removedChecks = [] } = await chrome.storage.local.get("removedChecks");
   if (!removedChecks.length) return;
   const now = Date.now();
   const keep = removedChecks.filter((c) => now < c.deadline);
-  const due = keep.filter((c) => now >= c.dueAt);
-  const rest = keep.filter((c) => now < c.dueAt);
+  const due = keep.filter((c) => now >= c.dueAt).slice(0, 5);
+  const rest = keep.filter((c) => !due.includes(c));
   await chrome.storage.local.set({ removedChecks: rest });
-  for (const c of due.slice(0, 5)) {
-    let tabId = null;
-    try {
-      const tab = await new Promise((r) => chrome.tabs.create({ url: `https://www.facebook.com/groups/${c.groupId}/my_removed_content`, active: true }, r));
-      tabId = tab.id;
-      let found = false, lastLen = 0;
-      const snip = lettersOnly(c.snippet).slice(0, 30); // גם לבדיקות שנשמרו בגרסה הקודמת
-      for (let i = 0; i < 10 && !found; i++) {
-        await sleep(3000);
-        const r = await chrome.scripting.executeScript({
-          target: { tabId },
-          func: (s) => {
-            const t = (document.body?.innerText || "").replace(/[^\p{L}\p{N}]+/gu, "");
-            return { hit: t.includes(s), len: t.length };
-          },
-          args: [snip],
-        }).catch(() => null);
-        found = !!r?.[0]?.result?.hit; lastLen = r?.[0]?.result?.len || 0;
-      }
-      // יומן מקומי (לא נוגע בשדה error של הפוסט)
-      const { removedLog = [] } = await chrome.storage.local.get("removedLog");
-      removedLog.push({ at: new Date().toISOString(), postId: c.postId, groupId: c.groupId, found, pageLen: lastLen });
-      await chrome.storage.local.set({ removedLog: removedLog.slice(-50) });
-      console.log("[removed-check]", c.groupId, found ? "נמצא - removed" : `לא נמצא (אורך טקסט ${lastLen})`);
-      if (found) await updatePostStatus(c.postId, "removed", `🗑️ הפוסט הוסר מהקבוצה (נמצא ב-my_removed_content) | קטע: "${c.snippet}"`, token);
-    } catch {} finally {
-      if (tabId) try { await chrome.tabs.remove(tabId); } catch {}
+  for (const c of due) {
+    const e = await checkOnePost(c);
+    if (e.found) {
+      if (c.kind === "rejected") await updatePostStatus(c.postId, "rejected", `🚫 הפוסט נדחה ע"י מנהל הקבוצה (נמצא תחת "נדחו" ב-my_pending_content)`, token);
+      else await updatePostStatus(c.postId, "removed", `🗑️ הפוסט הוסר מהקבוצה (נמצא ב-my_removed_content) | קטע: "${c.snippet}"`, token);
+    } else if (Date.now() + RECHECK_RETRY_MS < c.deadline) {
+      const { removedChecks: cur = [] } = await chrome.storage.local.get("removedChecks");
+      cur.push({ ...c, dueAt: Date.now() + RECHECK_RETRY_MS });
+      await chrome.storage.local.set({ removedChecks: cur.slice(-100) });
     }
   }
+}
+
+// 2026-12-28: בדיקה חוזרת חד-פעמית אחרי עדכון גרסה - בלי פרסום. removed => רק בודק
+// ומדווח (dry). pending_admin => בדיקת rejected אמיתית. היומן נשלח לשרת (runtime log).
+async function runOneTimeRecheck(token, deviceId) {
+  const { recheckPending } = await chrome.storage.local.get("recheckPending");
+  if (!recheckPending) return;
+  await chrome.storage.local.set({ recheckPending: false });
+  try {
+    const res = await apiFetch(`${API_BASE}/api/extension/recheck?token=${token}&deviceId=${deviceId || ""}`);
+    if (!res.ok) return;
+    const { posts = [] } = await res.json();
+    const log = [];
+    for (const p of posts) {
+      const c = { postId: p.postId, groupId: p.groupId, snippet: postSnippet(p.content), kind: p.status === "pending_admin" ? "rejected" : "removed", dry: p.status !== "pending_admin" };
+      if (!c.snippet) continue;
+      const e = await checkOnePost(c);
+      log.push(e);
+      if (e.found && c.kind === "rejected") await updatePostStatus(c.postId, "rejected", `🚫 הפוסט נדחה ע"י מנהל הקבוצה (בדיקה חוזרת, נמצא תחת "נדחו")`, token);
+    }
+    await apiFetch(`${API_BASE}/api/extension/recheck?token=${token}&deviceId=${deviceId || ""}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version: chrome.runtime.getManifest().version, log }),
+    });
+  } catch (e) { console.log("[recheck] שגיאה", e); }
 }
 
 // 2026-12: דיווח סטטוס עם ניסיונות חוזרים, ולעולם לא זורק. קודם: נפילת רשת רגעית בדיווח
